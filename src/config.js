@@ -29,3 +29,4 @@ export const routes = {
     locations: route('trends-locations','',policy.locationsTTL), trends: route('trends-by-location','woeid',policy.trendsTTL)
 };
 export const metrics = [['likes','Likes',3,'♡'],['reposts','Reposts',1,'↻'],['replies','Replies',2,'↩']];
+export const typeahead = { minLength: 2, delay: 275, limit: 8 };

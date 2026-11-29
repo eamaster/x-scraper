@@ -31,6 +31,8 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
     page.setDefaultTimeout(8000);
     const pageErrors = [];
     const calls = [];
+    let releaseOld;
+    const oldResponse = new Promise(resolve=>{ releaseOld=resolve; });
     page.on('pageerror',error=>pageErrors.push(error.message));
     await page.addInitScript(()=>{
         window.WORKER_URL_OVERRIDE='http://scraper.test/worker';
@@ -42,6 +44,14 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
         if (url.pathname!=='/worker') return route.fulfill({path:url.pathname==='/' ? 'index.html' : url.pathname.slice(1)});
         const key=url.searchParams.get('endpoint'), query=url.searchParams.get('query');
         calls.push(key);
+        if (key === '/autocomplete') {
+            const value=url.searchParams.get('value');
+            if (value==='aur') {
+                await oldResponse;
+                return route.fulfill({json:{result:{topics:[{name:'Stale suggestion'}]}}}).catch(()=>{});
+            }
+            return route.fulfill({json:{result:{users:[user],topics:[{topic:{name:'Aurora watch'}}]}}});
+        }
         if (query==='quota') return route.fulfill({status:429,json:{error:'Quota',code:'RATE_LIMIT',retryAfter:60}});
         if (query==='empty') return route.fulfill({json:timeline([])});
         return route.fulfill({json:fixture[key] ?? timeline(posts),headers:{'X-Cache':'HIT'}});
@@ -112,6 +122,27 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
         }
     }
     await tab('Search');
+    await page.setViewportSize({width:390,height:900});
+    const query=active().getByRole('combobox',{name:/Query/});
+    const oldRequest=page.waitForRequest(r=>r.url().includes('value=aur&') || r.url().endsWith('value=aur'));
+    await query.fill('aur');
+    await oldRequest;
+    await query.fill('aurora');
+    await active().getByRole('option',{name:'Aurora watch'}).waitFor();
+    releaseOld();
+    await query.press('ArrowDown');
+    await query.press('Enter');
+    assert.equal(await query.inputValue(),'@northsky');
+    assert.equal(await query.getAttribute('aria-expanded'),'false');
+    assert.equal(calls.filter(path=>path==='/search-v2').length,1);
+    await query.fill('aurora');
+    await active().getByRole('option',{name:'Aurora watch'}).click();
+    assert.equal(await query.inputValue(),'Aurora watch');
+    assert.equal(calls.filter(path=>path==='/autocomplete').length,2);
+    await query.fill('aurora');
+    await active().getByRole('option',{name:'Aurora watch'}).waitFor();
+    await query.press('Escape');
+    assert.equal(await query.getAttribute('aria-expanded'),'false');
     for (const [query,message] of [['empty','No posts were returned.'],['quota','Try again in 60 seconds.']]) {
         await active().getByLabel('Query').fill(query);
         await trigger('Search');
