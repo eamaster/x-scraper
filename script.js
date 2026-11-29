@@ -1533,109 +1533,59 @@ function displayTweetsWithSelection(tweets, container, title, usersIndex = {}) {
     
     console.log(`🎨 Displaying ${tweets.length} tweets with selection`);
     
-    // Store tweets in cache for later retrieval
+    const rows = [];
     tweets.forEach((t, idx) => {
+        // Unwrap tweet node
         let node = unwrapTweet(t);
         if (!node) return;
-        
-        const tweetId = node.rest_id || 
-                       node.legacy?.id_str || 
-                       node.id_str || 
+
+        // Get tweet ID
+        const tweetId = node.rest_id ||
+                       node.legacy?.id_str ||
+                       node.id_str ||
                        node.id ||
                        dget(node, 'result.rest_id') ||
                        dget(node, 'result.legacy.id_str') ||
                        '';
-        
-        if (tweetId) {
-            tweetDataCache[tweetId] = t;
-        }
-    });
-    
-    const analyticsRows = [];
-    const cards =
-        tweets.map((t, idx) => {
-            // Unwrap tweet node
-            let node = unwrapTweet(t);
-            if (!node) return '';
-            
-            // Get tweet ID
-            const tweetId = node.rest_id || 
-                           node.legacy?.id_str || 
-                           node.id_str || 
-                           node.id ||
-                           dget(node, 'result.rest_id') ||
-                           dget(node, 'result.legacy.id_str') ||
-                           '';
-            
-            if (!tweetId) {
-                console.warn(`⚠️ Tweet ${idx} has no ID`);
-                return '';
-            }
-            
-            // Extract tweet data
-            let legacy = node.legacy;
-            if (!legacy) {
-                if (node.full_text || node.created_at || node.text) {
-                    legacy = node;
-                } else {
-                    legacy = node.tweet?.legacy || node.result?.legacy || node;
-                }
-            }
-            
-            const text = 
-                legacy?.full_text || 
-                legacy?.text || 
-                node?.full_text || 
-                node?.text || 
-                '';
-            
-            const author = resolveAuthorFromTweet(t, usersIndex);
-            
-            const favoriteCount = legacy?.favorite_count ?? legacy?.favourites_count;
-            const retweetCount = legacy?.retweet_count;
-            const replyCount = legacy?.reply_count;
-            
-            const dateRaw = legacy?.created_at || node?.created_at || '';
-            analyticsRows.push({ dateRaw, favoriteCount, retweetCount, replyCount });
 
-            // Format date
-            let dateStr = 'Unknown';
-            if (dateRaw) {
-                try {
-                    const parsed = new Date(dateRaw);
-                    dateStr = isNaN(parsed.getTime()) ? dateRaw : parsed.toLocaleString();
-                } catch (e) {
-                    dateStr = String(dateRaw);
-                }
+        if (!tweetId) {
+            console.warn(`⚠️ Tweet ${idx} has no ID`);
+            return;
+        }
+
+        tweetDataCache[tweetId] = t;
+
+        // Extract tweet data
+        let legacy = node.legacy;
+        if (!legacy) {
+            if (node.full_text || node.created_at || node.text) {
+                legacy = node;
+            } else {
+                legacy = node.tweet?.legacy || node.result?.legacy || node;
             }
-            
-            return `<div class="tweet-card selectable-tweet" data-tweet-id="${esc(tweetId)}" style="cursor: pointer; border: 2px solid #e1e8ed; border-radius: 8px; padding: 12px; margin: 8px 0; transition: all 0.2s; background: #fff;" 
-                     onmouseover="this.style.borderColor='#1da1f2'; this.style.boxShadow='0 2px 8px rgba(29,161,242,0.2)';" 
-                     onmouseout="this.style.borderColor='#e1e8ed'; this.style.boxShadow='none';">
-                <p><strong>@${esc(author.username)}:</strong> ${text ? esc(text.substring(0, 200)) + (text.length > 200 ? '...' : '') : '<em style="color: #657786;">No content</em>'}</p>
-                <div class="tweet-footer">
-                  <span>❤️ ${formatNumber(favoriteCount ?? 0)}</span>
-                  <span>🔁 ${formatNumber(retweetCount ?? 0)}</span>
-                  <span>💬 ${formatNumber(replyCount ?? 0)}</span>
-                  <span>📅 ${esc(dateStr)}</span>
-                  <span style="margin-left: 10px; color: #1da1f2; font-weight: bold;">📌 Click to select</span>
-                </div>
-                <div style="margin-top: 5px; font-size: 12px; color: #657786;">Tweet ID: ${esc(tweetId)}</div>
-            </div>`;
-        }).filter(Boolean).join('');
-    container.innerHTML = `<h3 class="results-heading">${esc(title)} - Click on a tweet to view details</h3>
-        ${analyticsRows.length > 1 ? renderPostAnalytics(analyticsRows) : ''}
-        ${cards}`;
-    
-    // Add click event listeners to tweet cards
-    container.querySelectorAll('.selectable-tweet').forEach(card => {
-        card.addEventListener('click', function() {
-            const tweetId = this.getAttribute('data-tweet-id');
-            if (tweetId) {
-                handleTweetSelect(tweetId);
-            }
-        });
+        }
+
+        const text =
+            legacy?.full_text ||
+            legacy?.text ||
+            node?.full_text ||
+            node?.text ||
+            '';
+
+        const author = resolveAuthorFromTweet(t, usersIndex);
+
+        const favoriteCount = legacy?.favorite_count ?? legacy?.favourites_count;
+        const retweetCount = legacy?.retweet_count;
+        const replyCount = legacy?.reply_count;
+
+        const dateRaw = legacy?.created_at || node?.created_at || '';
+
+        rows.push(normalizePostResult({
+            author: author.username, text, dateRaw, favoriteCount, retweetCount, replyCount,
+            id: tweetId
+        }));
     });
+    renderPostWorkspace(rows, container, title, handleTweetSelect);
 }
 
 // Handle tweet selection - simplified version
@@ -3864,307 +3814,339 @@ function displayTweets(tweets, container, title, ctx = {}) {
         console.log('📝 Sample tweet (first 800 chars):', JSON.stringify(sample, null, 2).substring(0, 800));
     }
     
-    const analyticsRows = [];
-    const cards =
-        tweets.map((t, idx) => {
-            // Unwrap tweet node - try multiple unwrapping strategies
-            let node = t;
-            
-            // First, try to unwrap using unwrapTweet function
-            node = unwrapTweet(node) || node;
-            
-            // Further unwrapping if needed - handle tweetResult wrapper (from /tweet-v2)
-            if (node && typeof node === 'object') {
-                // Check for tweetResult wrapper
-                if (node.tweetResult) {
-                    if (node.tweetResult.result) {
-                        node = node.tweetResult.result;
-                    } else {
-                        node = node.tweetResult;
-                    }
-                }
-                // Check for tweet wrapper
-                if (node.tweet) {
-                    if (node.tweet.result) {
-                        node = node.tweet.result;
-                    } else {
-                        node = node.tweet;
-                    }
-                }
-                // Check for result wrapper
-                if (node.result) {
-                    // If result looks like a tweet, use it
-                    if (node.result.__typename === 'Tweet' || node.result.legacy || node.result.rest_id) {
-                        node = node.result;
-                    }
+    const rows = [];
+    tweets.forEach((t, idx) => {
+        // Unwrap tweet node - try multiple unwrapping strategies
+        let node = t;
+
+        // First, try to unwrap using unwrapTweet function
+        node = unwrapTweet(node) || node;
+
+        // Further unwrapping if needed - handle tweetResult wrapper (from /tweet-v2)
+        if (node && typeof node === 'object') {
+            // Check for tweetResult wrapper
+            if (node.tweetResult) {
+                if (node.tweetResult.result) {
+                    node = node.tweetResult.result;
+                } else {
+                    node = node.tweetResult;
                 }
             }
-            
-            if (!node || typeof node !== 'object') {
-                console.warn(`⚠️ Tweet ${idx} has no valid node after unwrap`);
-                return '';
+            // Check for tweet wrapper
+            if (node.tweet) {
+                if (node.tweet.result) {
+                    node = node.tweet.result;
+                } else {
+                    node = node.tweet;
+                }
             }
-            
-            // Try multiple paths for legacy object
-            let legacy = null;
-            
-            // Direct legacy access
-            if (node.legacy && typeof node.legacy === 'object') {
-                legacy = node.legacy;
-            } else if (node.full_text || node.created_at || node.text || (node.favorite_count !== undefined)) {
-                // Node itself might be the legacy object
+            // Check for result wrapper
+            if (node.result) {
+                // If result looks like a tweet, use it
+                if (node.result.__typename === 'Tweet' || node.result.legacy || node.result.rest_id) {
+                    node = node.result;
+                }
+            }
+        }
+
+        if (!node || typeof node !== 'object') {
+            console.warn(`⚠️ Tweet ${idx} has no valid node after unwrap`);
+            return;
+        }
+
+        // Try multiple paths for legacy object
+        let legacy = null;
+
+        // Direct legacy access
+        if (node.legacy && typeof node.legacy === 'object') {
+            legacy = node.legacy;
+        } else if (node.full_text || node.created_at || node.text || (node.favorite_count !== undefined)) {
+            // Node itself might be the legacy object
+            legacy = node;
+        } else {
+            // Try nested paths
+            legacy = node.tweet?.legacy ||
+                    node.result?.legacy ||
+                    node.tweetResult?.result?.legacy ||
+                    null;
+        }
+
+        // If still no legacy, check if node has tweet-like properties
+        if (!legacy) {
+            if (node.__typename === 'Tweet' && node.rest_id) {
+                // This is a tweet object, legacy might not exist, but we can use node directly
                 legacy = node;
             } else {
-                // Try nested paths
-                legacy = node.tweet?.legacy || 
-                        node.result?.legacy || 
-                        node.tweetResult?.result?.legacy ||
-                        null;
+                // Fallback to node itself
+                legacy = node;
             }
-            
-            // If still no legacy, check if node has tweet-like properties
-            if (!legacy) {
-                if (node.__typename === 'Tweet' && node.rest_id) {
-                    // This is a tweet object, legacy might not exist, but we can use node directly
-                    legacy = node;
-                } else {
-                    // Fallback to node itself
-                    legacy = node;
-                }
-            }
-            
-            if (!legacy) {
-                console.warn(`⚠️ Tweet ${idx} has no legacy object. Node keys:`, Object.keys(node || {}));
-                legacy = node; // Fallback to node itself
-            }
-            
-            // Try multiple paths for tweet text - be very aggressive
-            // Check note_tweet first (for long tweets/articles)
-            const noteText = dget(node, 'note_tweet.note_tweet_results.result.text') ||
-                            dget(node, 'note_tweet.text') ||
-                            node.note_tweet?.note_tweet_results?.result?.text ||
-                            node.note_tweet?.text ||
-                            '';
-            
-            // Try all possible paths for text
-            const text = 
-                noteText ||
-                legacy?.full_text || 
-                legacy?.text || 
-                node?.full_text || 
-                node?.text || 
-                dget(node, 'tweet.legacy.full_text') ||
-                dget(node, 'tweet.legacy.text') ||
-                dget(node, 'tweetResult.result.legacy.full_text') ||
-                dget(node, 'tweetResult.result.legacy.text') ||
-                dget(node, 'result.legacy.full_text') ||
-                dget(node, 'result.legacy.text') ||
-                dget(node, 'legacy.full_text') ||
-                dget(node, 'legacy.text') ||
-                // Try to find any text property in the object
-                (() => {
-                    // DFS search for text in legacy object
-                    if (legacy && typeof legacy === 'object') {
-                        const legacyKeys = Object.keys(legacy);
-                        for (const key of legacyKeys) {
-                            if ((key.includes('text') || key === 'full_text') && typeof legacy[key] === 'string' && legacy[key].length > 0) {
-                                return legacy[key];
-                            }
-                        }
-                    }
-                    // DFS search in node
-                    if (node && typeof node === 'object') {
-                        const nodeKeys = Object.keys(node);
-                        for (const key of nodeKeys) {
-                            if ((key.includes('text') || key === 'full_text') && typeof node[key] === 'string' && node[key].length > 0) {
-                                return node[key];
-                            }
-                        }
-                    }
-                    return '';
-                })() ||
-                '';
-            
-            // Try multiple paths for date
-            const dateRaw = 
-                legacy?.created_at || 
-                node?.created_at || 
-                dget(node, 'tweet.legacy.created_at') ||
-                dget(node, 'result.legacy.created_at') ||
-                dget(node, 'legacy.created_at') ||
-                '';
-            
-            // Try multiple paths for counts
-            const favoriteCount = 
-                legacy?.favorite_count ??
-                legacy?.favourites_count ??
-                node?.favorite_count ??
-                node?.favourites_count ??
-                dget(node, 'tweet.legacy.favorite_count') ??
-                dget(node, 'tweet.legacy.favourites_count') ??
-                dget(node, 'legacy.favorite_count') ??
-                dget(node, 'legacy.favourites_count');
-            
-            const retweetCount = 
-                legacy?.retweet_count ??
-                node?.retweet_count ??
-                dget(node, 'tweet.legacy.retweet_count') ??
-                dget(node, 'legacy.retweet_count');
-            
-            const replyCount = 
-                legacy?.reply_count ??
-                node?.reply_count ??
-                dget(node, 'tweet.legacy.reply_count') ??
-                dget(node, 'legacy.reply_count');
-            
-            analyticsRows.push({ dateRaw, favoriteCount, retweetCount, replyCount });
+        }
 
-            // Format date - handle X date format
-            let dateStr = 'Unknown';
-            if (dateRaw) {
-                try {
-                    // X dates are in format: "Tue Nov 30 14:10:47 +0000 2010"
-                    if (typeof dateRaw === 'string') {
-                        if (dateRaw.includes('+0000') || dateRaw.includes('GMT')) {
-                            const parsed = new Date(dateRaw);
-                            dateStr = isNaN(parsed.getTime()) ? dateRaw : parsed.toLocaleString();
-                        } else {
-                            // Try parsing as-is
-                            const parsed = new Date(dateRaw);
-                            dateStr = isNaN(parsed.getTime()) ? dateRaw : parsed.toLocaleString();
+        if (!legacy) {
+            console.warn(`⚠️ Tweet ${idx} has no legacy object. Node keys:`, Object.keys(node || {}));
+            legacy = node; // Fallback to node itself
+        }
+
+        // Try multiple paths for tweet text - be very aggressive
+        // Check note_tweet first (for long tweets/articles)
+        const noteText = dget(node, 'note_tweet.note_tweet_results.result.text') ||
+                        dget(node, 'note_tweet.text') ||
+                        node.note_tweet?.note_tweet_results?.result?.text ||
+                        node.note_tweet?.text ||
+                        '';
+
+        // Try all possible paths for text
+        const text =
+            noteText ||
+            legacy?.full_text ||
+            legacy?.text ||
+            node?.full_text ||
+            node?.text ||
+            dget(node, 'tweet.legacy.full_text') ||
+            dget(node, 'tweet.legacy.text') ||
+            dget(node, 'tweetResult.result.legacy.full_text') ||
+            dget(node, 'tweetResult.result.legacy.text') ||
+            dget(node, 'result.legacy.full_text') ||
+            dget(node, 'result.legacy.text') ||
+            dget(node, 'legacy.full_text') ||
+            dget(node, 'legacy.text') ||
+            // Try to find any text property in the object
+            (() => {
+                // DFS search for text in legacy object
+                if (legacy && typeof legacy === 'object') {
+                    const legacyKeys = Object.keys(legacy);
+                    for (const key of legacyKeys) {
+                        if ((key.includes('text') || key === 'full_text') && typeof legacy[key] === 'string' && legacy[key].length > 0) {
+                            return legacy[key];
                         }
-                    } else if (typeof dateRaw === 'number') {
-                        // Might be timestamp in milliseconds
-                        dateStr = new Date(dateRaw).toLocaleString();
                     }
-                    if (dateStr === 'Invalid Date' || (dateRaw && isNaN(new Date(dateRaw).getTime()))) {
-                        dateStr = String(dateRaw);
+                }
+                // DFS search in node
+                if (node && typeof node === 'object') {
+                    const nodeKeys = Object.keys(node);
+                    for (const key of nodeKeys) {
+                        if ((key.includes('text') || key === 'full_text') && typeof node[key] === 'string' && node[key].length > 0) {
+                            return node[key];
+                        }
                     }
-                } catch (e) {
-                    console.warn(`⚠️ Date parsing error for tweet ${idx}:`, dateRaw, e);
-                    dateStr = String(dateRaw);
+                }
+                return;
+            })() ||
+            '';
+
+        // Try multiple paths for date
+        const dateRaw =
+            legacy?.created_at ||
+            node?.created_at ||
+            dget(node, 'tweet.legacy.created_at') ||
+            dget(node, 'result.legacy.created_at') ||
+            dget(node, 'legacy.created_at') ||
+            '';
+
+        // Try multiple paths for counts
+        const favoriteCount =
+            legacy?.favorite_count ??
+            legacy?.favourites_count ??
+            node?.favorite_count ??
+            node?.favourites_count ??
+            dget(node, 'tweet.legacy.favorite_count') ??
+            dget(node, 'tweet.legacy.favourites_count') ??
+            dget(node, 'legacy.favorite_count') ??
+            dget(node, 'legacy.favourites_count');
+
+        const retweetCount =
+            legacy?.retweet_count ??
+            node?.retweet_count ??
+            dget(node, 'tweet.legacy.retweet_count') ??
+            dget(node, 'legacy.retweet_count');
+
+        const replyCount =
+            legacy?.reply_count ??
+            node?.reply_count ??
+            dget(node, 'tweet.legacy.reply_count') ??
+            dget(node, 'legacy.reply_count');
+
+
+        // Resolve author
+        const author = resolveAuthorFromTweet(t, ctx.usersIndex || {});
+
+        // Debug first tweet if no text - log full structure for analysis
+        if (!text && idx === 0) {
+            console.warn('⚠️ First tweet has no text.');
+            console.warn('  Node keys:', Object.keys(node || {}));
+            console.warn('  Legacy keys:', Object.keys(legacy || {}));
+            console.warn('  Node has full_text:', !!node.full_text, 'legacy has full_text:', !!legacy?.full_text);
+            console.warn('  Node.__typename:', node.__typename);
+            console.warn('  Node.rest_id:', node.rest_id);
+            // Log the full node structure
+            console.warn('  Full node (first 2000 chars):', JSON.stringify(node, null, 2).substring(0, 2000));
+            // Log the full legacy structure if it exists
+            if (legacy && legacy !== node) {
+                console.warn('  Full legacy (first 2000 chars):', JSON.stringify(legacy, null, 2).substring(0, 2000));
+            }
+
+            // Try to find text in any property of the node
+            const allKeys = Object.keys(node || {});
+            for (const key of allKeys) {
+                const value = node[key];
+                if (typeof value === 'string' && value.length > 10 && value.length < 500) {
+                    console.warn(`  Found potential text in node.${key}:`, value.substring(0, 100));
+                }
+                if (typeof value === 'object' && value !== null) {
+                    const subKeys = Object.keys(value);
+                    for (const subKey of subKeys) {
+                        if (subKey.includes('text') || subKey.includes('Text')) {
+                            console.warn(`  Found potential text key: node.${key}.${subKey}:`, value[subKey]);
+                        }
+                    }
                 }
             }
-            
-            // Resolve author
-            const author = resolveAuthorFromTweet(t, ctx.usersIndex || {});
-            
-            // Debug first tweet if no text - log full structure for analysis
-            if (!text && idx === 0) {
-                console.warn('⚠️ First tweet has no text.');
-                console.warn('  Node keys:', Object.keys(node || {}));
-                console.warn('  Legacy keys:', Object.keys(legacy || {}));
-                console.warn('  Node has full_text:', !!node.full_text, 'legacy has full_text:', !!legacy?.full_text);
-                console.warn('  Node.__typename:', node.__typename);
-                console.warn('  Node.rest_id:', node.rest_id);
-                // Log the full node structure
-                console.warn('  Full node (first 2000 chars):', JSON.stringify(node, null, 2).substring(0, 2000));
-                // Log the full legacy structure if it exists
-                if (legacy && legacy !== node) {
-                    console.warn('  Full legacy (first 2000 chars):', JSON.stringify(legacy, null, 2).substring(0, 2000));
-                }
-                
-                // Try to find text in any property of the node
-                const allKeys = Object.keys(node || {});
-                for (const key of allKeys) {
-                    const value = node[key];
-                    if (typeof value === 'string' && value.length > 10 && value.length < 500) {
-                        console.warn(`  Found potential text in node.${key}:`, value.substring(0, 100));
-                    }
-                    if (typeof value === 'object' && value !== null) {
-                        const subKeys = Object.keys(value);
-                        for (const subKey of subKeys) {
-                            if (subKey.includes('text') || subKey.includes('Text')) {
-                                console.warn(`  Found potential text key: node.${key}.${subKey}:`, value[subKey]);
-                            }
+        }
+
+        // If still no text, try one more aggressive search
+        if (!text) {
+            // DFS search for any text-like property
+            const findTextInObject = (obj, depth = 0) => {
+                if (depth > 3 || !obj || typeof obj !== 'object') return null;
+                for (const [key, value] of Object.entries(obj)) {
+                    if (key.includes('text') || key.includes('Text') || key === 'full_text' || key === 'text') {
+                        if (typeof value === 'string' && value.length > 5) {
+                            return value;
                         }
                     }
+                    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+                        const found = findTextInObject(value, depth + 1);
+                        if (found) return found;
+                    }
                 }
+                return null;
+            };
+            const foundText = findTextInObject(node);
+            if (foundText) {
+                console.log(`✅ Found text via DFS: ${foundText.substring(0, 50)}...`);
+                text = foundText;
             }
-            
-            // If still no text, try one more aggressive search
-            if (!text) {
-                // DFS search for any text-like property
-                const findTextInObject = (obj, depth = 0) => {
-                    if (depth > 3 || !obj || typeof obj !== 'object') return null;
-                    for (const [key, value] of Object.entries(obj)) {
-                        if (key.includes('text') || key.includes('Text') || key === 'full_text' || key === 'text') {
-                            if (typeof value === 'string' && value.length > 5) {
-                                return value;
-                            }
-                        }
-                        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-                            const found = findTextInObject(value, depth + 1);
-                            if (found) return found;
-                        }
-                    }
-                    return null;
-                };
-                const foundText = findTextInObject(node);
-                if (foundText) {
-                    console.log(`✅ Found text via DFS: ${foundText.substring(0, 50)}...`);
-                    text = foundText;
-                }
-            }
-            
-            return `<div class="tweet-card">
-        <p><strong>@${esc(author.username)}:</strong> ${text ? esc(text.substring(0, 280)) : '<em style="color: #657786;">No content available</em>'}</p>
-        <div class="tweet-footer">
-          <span>❤️ ${formatNumber(favoriteCount ?? 0)}</span>
-          <span>🔁 ${formatNumber(retweetCount ?? 0)}</span>
-          <span>💬 ${formatNumber(replyCount ?? 0)}</span>
-          <span>📅 ${esc(dateStr)}</span>
-        </div>
-      </div>`;
-        }).filter(Boolean).join('');
-    container.innerHTML = `<h3 class="results-heading">${esc(title)}</h3>
-        ${analyticsRows.length > 1 ? renderPostAnalytics(analyticsRows) : ''}
-        ${cards}`;
+        }
+
+        rows.push(normalizePostResult({
+            author: author.username, text, dateRaw, favoriteCount, retweetCount, replyCount,
+            id: node.rest_id || legacy.id_str || node.id_str || node.id
+        }));
+    });
+    renderPostWorkspace(rows, container, title);
+}
+
+const POST_METRICS = [
+    ['Likes', 'favoriteCount'],
+    ['Reposts', 'retweetCount'],
+    ['Replies', 'replyCount']
+];
+
+function normalizePostResult(row) {
+    const date = typeof row.dateRaw === 'string' || typeof row.dateRaw === 'number'
+        ? new Date(row.dateRaw) : null;
+    const metrics = Object.fromEntries(POST_METRICS.map(([, key]) => {
+        const input = row[key];
+        const count = typeof input === 'number' || (typeof input === 'string' && input.trim())
+            ? Number(input) : NaN;
+        return [key, Number.isSafeInteger(count) && count >= 0 ? count : null];
+    }));
+    const validDate = date && Number.isFinite(date.getTime()) ? date : null;
+    return { ...row, ...metrics, date: validDate, dateStr: validDate?.toLocaleString() ?? 'Date unavailable' };
+}
+
+function countBy(values) {
+    const counts = new Map();
+    for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
+    return [...counts];
 }
 
 function renderPostAnalytics(rows) {
-    const dates = rows.map(({ dateRaw }) => dateRaw ? new Date(dateRaw) : null)
-        .filter(date => date && Number.isFinite(date.getTime()))
-        .sort((a, b) => a - b);
-    const spanDays = dates.length ? (dates.at(-1) - dates[0]) / 86400000 : 0;
+    const dates = rows.flatMap(row => row.date ? [row.date.toISOString()] : []).sort();
+    const spanDays = dates.length ? (Date.parse(dates.at(-1)) - Date.parse(dates[0])) / 86400000 : 0;
     const dateLength = spanDays > 365 ? 4 : spanDays > 31 ? 7 : 10;
     const period = { 4: 'year', 7: 'month', 10: 'day' }[dateLength];
-    const buckets = new Map();
-    for (const date of dates) {
-        const label = date.toISOString().slice(0, dateLength);
-        buckets.set(label, (buckets.get(label) || 0) + 1);
-    }
-
-    const interactions = [
-        ['Likes', 'favoriteCount'],
-        ['Reposts', 'retweetCount'],
-        ['Replies', 'replyCount']
-    ].map(([label, field]) => {
-        const values = rows.map(row => row[field])
-            .filter(value => (typeof value === 'number' || typeof value === 'string' && value.trim()) &&
-                Number.isSafeInteger(Number(value)) && Number(value) >= 0);
-        const total = values.reduce((sum, value) => sum + Number(value), 0);
+    const authors = rows.flatMap(row => row.author && row.author !== 'unknown'
+        ? ['@' + row.author.toLowerCase()] : []);
+    const interactions = POST_METRICS.map(([label, field]) => {
+        const values = rows.flatMap(row => row[field] === null ? [] : [row[field]]);
+        const total = values.reduce((sum, value) => sum + value, 0);
         return [label, values.length ? total : null, `${values.length}/${rows.length} posts`];
     });
+    const charts = [
+        ['Posting activity', `${dates.length}/${rows.length} posts dated · By UTC ${period}`,
+            countBy(dates.map(date => date.slice(0, dateLength))), 'No timestamps available.'],
+        ['Recorded interactions', 'Totals and reporting coverage', interactions],
+        ['Most active authors', `${authors.length}/${rows.length} posts with known authors · Top 8`,
+            countBy(authors).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 8), 'No authors available.'],
+        ['Posting hours', 'Posts by UTC hour · Hours with posts',
+            countBy(dates.map(date => date.slice(11, 13) + ':00')).sort(([a], [b]) => a.localeCompare(b)),
+            'No timestamps available.']
+    ];
+    return `<div class="analytics-grid">${charts.map(([title, subtitle, entries, empty]) => `
+        <section class="analytics-panel">
+            <h4>${esc(title)}</h4>
+            <p>${esc(subtitle)}</p>
+            ${entries.length ? renderAnalyticsBars(entries) : `<p>${esc(empty)}</p>`}
+        </section>`).join('')}</div>`;
+}
 
-    return `<section class="analytics" aria-label="Post analytics">
+function renderPostWorkspace(rows, container, title, onSelect) {
+    if (!rows.length) {
+        container.innerHTML = `<h3>${esc(title)}</h3><p>No tweets found.</p>`;
+        return;
+    }
+    const hasAnalytics = rows.length > 1;
+    container.innerHTML = `<section class="post-workspace" aria-label="${esc(title)}">
         <div class="analytics-heading">
-            <h4>Post analytics</h4>
-            <p>${rows.length.toLocaleString()} posts in these results</p>
+            <div><h3 class="results-heading">${esc(title)}</h3><p>${rows.length.toLocaleString()} returned posts</p></div>
+            ${hasAnalytics ? `<div class="result-switch" role="group" aria-label="Result view">
+                <button type="button" data-view="analytics" aria-pressed="true">Analytics</button>
+                <button type="button" data-view="posts" aria-pressed="false">Posts</button>
+            </div>` : ''}
         </div>
-        <div class="analytics-grid">
-            <div class="analytics-panel">
-                <h5>Posting activity</h5>
-                <p>${dates.length}/${rows.length} posts dated · By UTC ${period} · Periods with posts</p>
-                ${buckets.size ? renderAnalyticsBars([...buckets]) : '<p>No timestamps available.</p>'}
-            </div>
-            <div class="analytics-panel">
-                <h5>Recorded interactions</h5>
-                <p>Totals from the available counts for each metric</p>
-                ${renderAnalyticsBars(interactions)}
-            </div>
+        ${hasAnalytics ? `<div data-panel="analytics">${renderPostAnalytics(rows)}</div>` : ''}
+        <div data-panel="posts"${hasAnalytics ? ' hidden' : ''}>
+            ${hasAnalytics ? `<label class="post-sort">Sort posts
+                <select><option value="returned">Returned order</option><option value="newest">Newest</option>
+                <option value="likes">Most likes</option></select>
+            </label>` : ''}
+            <div class="post-list"></div>
         </div>
     </section>`;
+
+    const list = container.querySelector('.post-list');
+    const sort = container.querySelector('.post-sort select');
+    function renderCards() {
+        const ordered = [...rows];
+        if (sort?.value === 'newest') ordered.sort((a, b) => (b.date?.getTime() ?? -Infinity) - (a.date?.getTime() ?? -Infinity));
+        if (sort?.value === 'likes') ordered.sort((a, b) => (b.favoriteCount ?? -1) - (a.favoriteCount ?? -1));
+        list.innerHTML = ordered.map(row => `<article class="tweet-card">
+            <p><strong>@${esc(row.author)}</strong> ${row.text ? esc(row.text.slice(0, 280)) : '<em>No content available</em>'}</p>
+            <div class="tweet-footer">
+                ${POST_METRICS.map(([label, key]) => `<span>${label} ${row[key] === null ? 'unavailable' : formatNumber(row[key])}</span>`).join('')}
+                <span>${esc(row.dateStr)}</span>
+            </div>
+            ${onSelect && row.id ? `<button type="button" class="btn-secondary selectable-tweet" data-tweet-id="${esc(row.id)}">View post details</button>` : ''}
+        </article>`).join('');
+    }
+    sort?.addEventListener('change', renderCards);
+    renderCards();
+    if (onSelect) {
+        list.addEventListener('click', event => {
+            const button = event.target.closest('button[data-tweet-id]');
+            if (button) onSelect(button.dataset.tweetId);
+        });
+    }
+
+    const buttons = container.querySelectorAll('[data-view]');
+    const panels = container.querySelectorAll('[data-panel]');
+    for (const button of buttons) {
+        button.addEventListener('click', () => {
+            for (const choice of buttons) choice.setAttribute('aria-pressed', String(choice === button));
+            for (const panel of panels) panel.hidden = panel.dataset.panel !== button.dataset.view;
+        });
+    }
 }
 
 function renderAnalyticsBars(entries) {

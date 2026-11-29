@@ -69,7 +69,7 @@
                 </div>
                 <div id="suggestion-results" class="results-container"></div>
             </details>
-            <div id="search-results" class="results-container"></div>
+            <div id="search-results" class="results-container" aria-live="polite"></div>
         </div>
 
         <!-- User Tab -->
@@ -117,7 +117,7 @@
                 <input type="number" id="tweet-search-count" placeholder="Count" value="20" min="1" max="100">
                 <button id="search-tweets-btn" class="btn-primary">Search Tweets</button>
             </div>
-            <div id="tweet-search-results" class="results-container" style="margin-top: 10px;"></div>
+            <div id="tweet-search-results" class="results-container" aria-live="polite" style="margin-top: 10px;"></div>
             
             <h3>Or Enter Tweet ID/URL Directly</h3>
             <div class="search-container">
@@ -218,13 +218,6 @@
         </div>
     </div>
 
-    <!-- Prod-only override to avoid optional-config requests and 404s -->
-    <script>
-      if (location.hostname === 'hesam.me') {
-        // explicit prod override (public endpoint, not a secret)
-        window.WORKER_URL_OVERRIDE = 'https://twitter-api-proxy.smah0085.workers.dev';
-      }
-    </script>
     <script src="script.js" defer></script>
 </body>
 </html>

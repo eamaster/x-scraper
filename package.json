@@ -1,0 +1,11 @@
+{
+  "name": "x-scraper",
+  "private": true,
+  "scripts": {
+    "lint": "node --check script.js && node --check cloudflare-worker.js && node --check tests/workspace.cjs",
+    "test": "node --test tests/workspace.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.56.1"
+  }
+}
