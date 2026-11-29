@@ -52,7 +52,7 @@ export function autocomplete({wrapper,control}) {
     function schedule(event) {
         close();
         const term = control.value.trim();
-        if (event?.isComposing || term.length < typeahead.minLength) return;
+        if (!navigator.onLine || event?.isComposing || term.length < typeahead.minLength) return;
         timer = setTimeout(async ()=>{
             timer = undefined;
             const current = new AbortController();

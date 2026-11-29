@@ -22,7 +22,7 @@ export function field(label, options={}) {
 }
 export function controlBar(fields,label,action) {
     const form = el('form',null,{class:'controls'});
-    form.append(...fields.map(item=>item.wrapper),el('button',label,{class:'primary',type:'submit'}));
+    form.append(...fields.map(item=>item.wrapper),el('button',label,{class:'primary',type:'submit','data-network':''}));
     form.addEventListener('submit',event=>{event.preventDefault();action();});
     return form;
 }
@@ -40,7 +40,7 @@ export function skeleton() {
 export function status(result) {
     const age = Math.floor((Date.now()-result.received)/60000);
     const label = result.source === 'session' ? 'Cached · '+(age ? age+'m ago' : 'just now')
-        : result.source === 'edge' ? 'Cached · Cloudflare' : 'Live response';
+        : result.source === 'edge' ? 'Cached · Cloudflare' : result.source === 'offline' ? 'Cached · Offline' : 'Live response';
     return el('small',label,{class:'status',role:'status'});
 }
 
@@ -110,7 +110,7 @@ export function paged(container, rows, card, onChange) {
 }
 
 export function postWorkspace(rows, actions) {
-    const root = el('section',null,{class:'post-workspace'});
+    const root = el('section',null,{class:'post-workspace','data-result-count':rows.length});
     const tools = el('div',null,{class:'controls'});
     const keyword = field('Keyword',{attrs:{type:'search'}});
     const author = field('Author',{attrs:{type:'search'}});
@@ -119,29 +119,55 @@ export function postWorkspace(rows, actions) {
     const tabs = el('div',null,{class:'segments','aria-label':'Result view'});
     const body = el('div');
     const feedback = el('small',null,{role:'status'});
-    let mode = 'Analytics', filtered = rows;
+    const chip=el('div',null,{class:'active-filter',hidden:''});
+    let mode = 'Analytics', filtered = rows, chartFilter;
+    const chipText=el('span');
+    chip.append(chipText,button('Clear',()=>{
+        chartFilter=undefined;
+        draw();
+        choices[1].focus();
+    }));
+    function select(label,match) {
+        chartFilter={label,match};
+        mode='Posts';
+        draw();
+        chip.querySelector('button').focus();
+    }
     const choices = ['Analytics','Posts'].map(label=>button(label,()=>{mode=label;draw();}));
     tabs.append(...choices,exportMenu(()=>filtered),exportMenu(()=>summarize(filtered),'Export summary'));
     tools.append(keyword.wrapper,author.wrapper,media.wrapper,sort.wrapper);
-    root.append(tabs,tools,feedback,body);
+    root.append(tabs,tools,chip,feedback,body);
     function draw() {
         const query = keyword.control.value.trim().toLowerCase();
         const handle = author.control.value.trim().toLowerCase().replace(/^@/,'');
-        filtered = rows.filter(row=>row.text.toLowerCase().includes(query) &&
+        filtered = rows.filter(row=>(!chartFilter || chartFilter.match(row)) && row.text.toLowerCase().includes(query) &&
             (!handle || row.author?.toLowerCase().includes(handle)) &&
             (media.control.value==='Any' || row.media===(media.control.value==='With media')));
         actions.rememberFilters({keyword:query,author:handle,media:media.control.value,sort:sort.control.value});
         const sortKey = sort.control.value==='Newest' ? 'timestamp' : metrics.find(([,label])=>label===sort.control.value)?.[0];
         if (sortKey) filtered.sort((a,b)=>(b[sortKey] ?? -Infinity)-(a[sortKey] ?? -Infinity));
+        chip.hidden=!chartFilter;
+        chipText.textContent=chartFilter ? 'Active Filter · '+chartFilter.label : '';
         feedback.textContent = filtered.length+' of '+rows.length+' returned posts';
         choices.forEach((choice,i)=>choice.setAttribute('aria-pressed',String(mode===['Analytics','Posts'][i])));
         disposeCharts(body);
         body.replaceChildren();
         if (!filtered.length) body.append(empty('No posts match these filters.'));
-        else if (mode==='Analytics') body.append(analytics(filtered,actions.inspect,actions.author));
+        else if (mode==='Analytics') body.append(analytics(filtered,actions.inspect,select));
         else paged(body,filtered,row=>postCard(row,actions));
     }
     for (const item of [keyword,author,media,sort]) item.control.addEventListener('input',draw);
     draw();
     return root;
+}
+
+export function icon(path) {
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');
+    for (const [key,value] of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',
+        'stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'})) svg.setAttribute(key,value);
+    const mark=document.createElementNS(ns,'path');
+    mark.setAttribute('d',path);
+    svg.append(mark);
+    return svg;
 }

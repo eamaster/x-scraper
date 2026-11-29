@@ -59,6 +59,6 @@ export function collection(root,api,kind) {
             return result('Community topics',topics,row=>itemCard(row.name,'',['Explore timeline',()=>{
                 api.run(details,async get=>postResults(await get('explore',{topicId:row.id}),api));
             }]));
-        })));
+        }),{'data-network':''}));
     }
 }

@@ -26,6 +26,6 @@ npm run lint
 npm test
 ```
 
-Serve the repo root through a static HTTP server to open the frontend. Browser tests use a fixture proxy and the pinned ECharts package. For manual local API testing, use a staging Worker with that development origin explicitly allowed and set `window.WORKER_URL_OVERRIDE` before the module loads.
+Run `node scripts/stage.mjs` and serve `_site/` through a static HTTP server to open the frontend and test its service worker. Pages uses the same staging script. Chromium can offer installation when its install criteria are met. After a first online visit, reload offline to verify the app shell, including the local chart library. The offline cache keeps successful public API results for network failures and is reset when a new release takes control. Browser tests use a fixture proxy and the pinned ECharts package. For manual local API testing, use a staging Worker with that development origin explicitly allowed and set `window.WORKER_URL_OVERRIDE` before the module loads.
 
 Pages remains configured to use GitHub Actions. The workflow tests pull requests and publishes `main` only after verification. See [Cloudflare setup](CLOUDFLARE_SETUP.md) for the independent Worker deployment.
