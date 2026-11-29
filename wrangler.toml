@@ -1,0 +1,7 @@
+name = "twitter-api-proxy"
+main = "cloudflare-worker.js"
+compatibility_date = "2025-11-13"
+workers_dev = true
+
+[observability]
+enabled = true

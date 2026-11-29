@@ -1,5 +1,5 @@
 # API Configuration (contains sensitive keys)
-config.js
+/config.js
 worker-config.js
 
 # Environment files
