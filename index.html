@@ -3,10 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="icon" type="image/svg+xml" href="/x-scraper/favicon.svg">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="alternate icon" href="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%230A84FF'/><text x='50%25' y='50%25' text-anchor='middle' font-family='system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Arial,sans-serif' font-size='42' font-weight='700' fill='%23FFFFFF' dominant-baseline='central'>✖</text></svg>">
-    <link rel="apple-touch-icon" href="/x-scraper/favicon.svg">
-    <title>X Scraper - Complete X API Tool</title>
+    <link rel="apple-touch-icon" href="favicon.svg">
+    <title>X Scraper</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,7 +22,7 @@
                 </div>
                 <div class="logo-text">
                     <h1>X Scraper</h1>
-                    <p class="subtitle">Comprehensive X Data Explorer</p>
+                    <p class="subtitle">Search X and analyze returned posts</p>
                 </div>
             </div>
         </header>
@@ -40,22 +40,35 @@
         <!-- Search Tab -->
         <div class="tab-content active" id="search-tab">
             <h2>Search X</h2>
-            <div class="search-container">
-                <input type="text" id="search-query" placeholder="Enter keyword, #hashtag, or @username">
-                <select id="search-type">
-                    <option value="Top">Top</option>
-                    <option value="Latest">Latest</option>
-                    <option value="People">People</option>
-                    <option value="Photos">Photos</option>
-                    <option value="Videos">Videos</option>
-                </select>
-                <input type="number" id="search-count" placeholder="Count" value="20" min="1" max="100">
-                <button id="search-btn" class="btn-primary">Search</button>
-            </div>
-            <div class="search-container">
-                <input type="text" id="autocomplete-input" placeholder="Autocomplete suggestions...">
-                <button id="autocomplete-btn" class="btn-secondary">Get Suggestions</button>
-            </div>
+            <form id="search-form" class="search-container search-workspace">
+                <label class="search-field search-field-query">
+                    Query
+                    <input type="text" id="search-query" placeholder="Keyword, #hashtag, or @username">
+                </label>
+                <label class="search-field">
+                    Result type
+                    <select id="search-type">
+                        <option value="Top">Top</option>
+                        <option value="Latest">Latest</option>
+                        <option value="People">People</option>
+                        <option value="Photos">Photos</option>
+                        <option value="Videos">Videos</option>
+                    </select>
+                </label>
+                <label class="search-field">
+                    Limit
+                    <input type="number" id="search-count" value="20" min="1" max="100">
+                </label>
+                <button id="search-btn" class="btn-primary" type="submit">Search</button>
+            </form>
+            <details class="search-suggestions">
+                <summary>Find search suggestions</summary>
+                <div class="search-container">
+                    <input type="text" id="autocomplete-input" aria-label="Suggestion query" placeholder="Start typing a name or topic">
+                    <button id="autocomplete-btn" class="btn-secondary">Get Suggestions</button>
+                </div>
+                <div id="suggestion-results" class="results-container"></div>
+            </details>
             <div id="search-results" class="results-container"></div>
         </div>
 

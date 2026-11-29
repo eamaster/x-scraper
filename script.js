@@ -700,7 +700,8 @@ document.querySelectorAll('.tab-btn').forEach(button => {
 // SEARCH TAB
 // ====================
 
-document.getElementById('search-btn').addEventListener('click', async () => {
+document.getElementById('search-form').addEventListener('submit', async event => {
+    event.preventDefault();
     const query = document.getElementById('search-query').value.trim();
     const type = document.getElementById('search-type').value;
     const countInput = document.getElementById('search-count').value;
@@ -708,13 +709,20 @@ document.getElementById('search-btn').addEventListener('click', async () => {
     const count = Math.max(1, parseInt(countInput, 10) || 20);
     const container = document.getElementById('search-results');
     if (!query) { showError(container, 'Please enter a search query'); return; }
+    const button = document.getElementById('search-btn');
+    if (button.disabled) return;
+    button.disabled = true;
     showLoading(container);
-    await doExplore(query, type, count, container);
+    try {
+        await doExplore(query, type, count, container);
+    } finally {
+        button.disabled = false;
+    }
 });
 
 document.getElementById('autocomplete-btn').addEventListener('click', async () => {
     const q = (document.getElementById('autocomplete-input')?.value || '').trim();
-    const container = document.getElementById('search-results');
+    const container = document.getElementById('suggestion-results');
     if (!q) { showWarning(container, 'Type a query (e.g., elonmusk, spacex)'); return; }
     showLoading(container);
     try {
@@ -1519,7 +1527,7 @@ document.getElementById('search-tweets-btn').addEventListener('click', async () 
 // Display tweets with click-to-select functionality
 function displayTweetsWithSelection(tweets, container, title, usersIndex = {}) {
     if (!Array.isArray(tweets) || tweets.length === 0) {
-        container.innerHTML = `<h3>${title}</h3><p>No tweets found.</p>`;
+        container.innerHTML = `<h3>${esc(title)}</h3><p>No tweets found.</p>`;
         return;
     }
     
@@ -1543,7 +1551,8 @@ function displayTweetsWithSelection(tweets, container, title, usersIndex = {}) {
         }
     });
     
-    container.innerHTML = `<h3>${title} - Click on a tweet to view details</h3>${
+    const analyticsRows = [];
+    const cards =
         tweets.map((t, idx) => {
             // Unwrap tweet node
             let node = unwrapTweet(t);
@@ -1582,12 +1591,14 @@ function displayTweetsWithSelection(tweets, container, title, usersIndex = {}) {
             
             const author = resolveAuthorFromTweet(t, usersIndex);
             
-            const favoriteCount = legacy?.favorite_count || legacy?.favourites_count || 0;
-            const retweetCount = legacy?.retweet_count || 0;
-            const replyCount = legacy?.reply_count || 0;
+            const favoriteCount = legacy?.favorite_count ?? legacy?.favourites_count;
+            const retweetCount = legacy?.retweet_count;
+            const replyCount = legacy?.reply_count;
             
-            // Format date
             const dateRaw = legacy?.created_at || node?.created_at || '';
+            analyticsRows.push({ dateRaw, favoriteCount, retweetCount, replyCount });
+
+            // Format date
             let dateStr = 'Unknown';
             if (dateRaw) {
                 try {
@@ -1603,16 +1614,18 @@ function displayTweetsWithSelection(tweets, container, title, usersIndex = {}) {
                      onmouseout="this.style.borderColor='#e1e8ed'; this.style.boxShadow='none';">
                 <p><strong>@${esc(author.username)}:</strong> ${text ? esc(text.substring(0, 200)) + (text.length > 200 ? '...' : '') : '<em style="color: #657786;">No content</em>'}</p>
                 <div class="tweet-footer">
-                  <span>❤️ ${formatNumber(favoriteCount)}</span>
-                  <span>🔁 ${formatNumber(retweetCount)}</span>
-                  <span>💬 ${formatNumber(replyCount)}</span>
+                  <span>❤️ ${formatNumber(favoriteCount ?? 0)}</span>
+                  <span>🔁 ${formatNumber(retweetCount ?? 0)}</span>
+                  <span>💬 ${formatNumber(replyCount ?? 0)}</span>
                   <span>📅 ${esc(dateStr)}</span>
                   <span style="margin-left: 10px; color: #1da1f2; font-weight: bold;">📌 Click to select</span>
                 </div>
                 <div style="margin-top: 5px; font-size: 12px; color: #657786;">Tweet ID: ${esc(tweetId)}</div>
             </div>`;
-        }).filter(Boolean).join('')
-    }`;
+        }).filter(Boolean).join('');
+    container.innerHTML = `<h3 class="results-heading">${esc(title)} - Click on a tweet to view details</h3>
+        ${analyticsRows.length > 1 ? renderPostAnalytics(analyticsRows) : ''}
+        ${cards}`;
     
     // Add click event listeners to tweet cards
     container.querySelectorAll('.selectable-tweet').forEach(card => {
@@ -3840,7 +3853,7 @@ function normalizeTweetAndAuthor(t, usersIndex) {
 
 function displayTweets(tweets, container, title, ctx = {}) {
     if (!Array.isArray(tweets) || tweets.length === 0) {
-        container.innerHTML = `<h3>${title}</h3><p>No tweets found.</p>`;
+        container.innerHTML = `<h3>${esc(title)}</h3><p>No tweets found.</p>`;
         return;
     }
     
@@ -3851,7 +3864,8 @@ function displayTweets(tweets, container, title, ctx = {}) {
         console.log('📝 Sample tweet (first 800 chars):', JSON.stringify(sample, null, 2).substring(0, 800));
     }
     
-    container.innerHTML = `<h3>${title}</h3>${
+    const analyticsRows = [];
+    const cards =
         tweets.map((t, idx) => {
             // Unwrap tweet node - try multiple unwrapping strategies
             let node = t;
@@ -3982,30 +3996,29 @@ function displayTweets(tweets, container, title, ctx = {}) {
             
             // Try multiple paths for counts
             const favoriteCount = 
-                legacy?.favorite_count || 
-                legacy?.favourites_count ||
-                node?.favorite_count || 
-                node?.favourites_count ||
-                dget(node, 'tweet.legacy.favorite_count') ||
-                dget(node, 'tweet.legacy.favourites_count') ||
-                dget(node, 'legacy.favorite_count') ||
-                dget(node, 'legacy.favourites_count') ||
-                0;
+                legacy?.favorite_count ??
+                legacy?.favourites_count ??
+                node?.favorite_count ??
+                node?.favourites_count ??
+                dget(node, 'tweet.legacy.favorite_count') ??
+                dget(node, 'tweet.legacy.favourites_count') ??
+                dget(node, 'legacy.favorite_count') ??
+                dget(node, 'legacy.favourites_count');
             
             const retweetCount = 
-                legacy?.retweet_count || 
-                node?.retweet_count || 
-                dget(node, 'tweet.legacy.retweet_count') ||
-                dget(node, 'legacy.retweet_count') ||
-                0;
+                legacy?.retweet_count ??
+                node?.retweet_count ??
+                dget(node, 'tweet.legacy.retweet_count') ??
+                dget(node, 'legacy.retweet_count');
             
             const replyCount = 
-                legacy?.reply_count || 
-                node?.reply_count || 
-                dget(node, 'tweet.legacy.reply_count') ||
-                dget(node, 'legacy.reply_count') ||
-                0;
+                legacy?.reply_count ??
+                node?.reply_count ??
+                dget(node, 'tweet.legacy.reply_count') ??
+                dget(node, 'legacy.reply_count');
             
+            analyticsRows.push({ dateRaw, favoriteCount, retweetCount, replyCount });
+
             // Format date - handle X date format
             let dateStr = 'Unknown';
             if (dateRaw) {
@@ -4097,14 +4110,76 @@ function displayTweets(tweets, container, title, ctx = {}) {
             return `<div class="tweet-card">
         <p><strong>@${esc(author.username)}:</strong> ${text ? esc(text.substring(0, 280)) : '<em style="color: #657786;">No content available</em>'}</p>
         <div class="tweet-footer">
-          <span>❤️ ${formatNumber(favoriteCount)}</span>
-          <span>🔁 ${formatNumber(retweetCount)}</span>
-          <span>💬 ${formatNumber(replyCount)}</span>
+          <span>❤️ ${formatNumber(favoriteCount ?? 0)}</span>
+          <span>🔁 ${formatNumber(retweetCount ?? 0)}</span>
+          <span>💬 ${formatNumber(replyCount ?? 0)}</span>
           <span>📅 ${esc(dateStr)}</span>
         </div>
       </div>`;
-        }).filter(Boolean).join('')
-    }`;
+        }).filter(Boolean).join('');
+    container.innerHTML = `<h3 class="results-heading">${esc(title)}</h3>
+        ${analyticsRows.length > 1 ? renderPostAnalytics(analyticsRows) : ''}
+        ${cards}`;
+}
+
+function renderPostAnalytics(rows) {
+    const dates = rows.map(({ dateRaw }) => dateRaw ? new Date(dateRaw) : null)
+        .filter(date => date && Number.isFinite(date.getTime()))
+        .sort((a, b) => a - b);
+    const spanDays = dates.length ? (dates.at(-1) - dates[0]) / 86400000 : 0;
+    const dateLength = spanDays > 365 ? 4 : spanDays > 31 ? 7 : 10;
+    const period = { 4: 'year', 7: 'month', 10: 'day' }[dateLength];
+    const buckets = new Map();
+    for (const date of dates) {
+        const label = date.toISOString().slice(0, dateLength);
+        buckets.set(label, (buckets.get(label) || 0) + 1);
+    }
+
+    const interactions = [
+        ['Likes', 'favoriteCount'],
+        ['Reposts', 'retweetCount'],
+        ['Replies', 'replyCount']
+    ].map(([label, field]) => {
+        const values = rows.map(row => row[field])
+            .filter(value => (typeof value === 'number' || typeof value === 'string' && value.trim()) &&
+                Number.isSafeInteger(Number(value)) && Number(value) >= 0);
+        const total = values.reduce((sum, value) => sum + Number(value), 0);
+        return [label, values.length ? total : null, `${values.length}/${rows.length} posts`];
+    });
+
+    return `<section class="analytics" aria-label="Post analytics">
+        <div class="analytics-heading">
+            <h4>Post analytics</h4>
+            <p>${rows.length.toLocaleString()} posts in these results</p>
+        </div>
+        <div class="analytics-grid">
+            <div class="analytics-panel">
+                <h5>Posting activity</h5>
+                <p>${dates.length}/${rows.length} posts dated · By UTC ${period} · Periods with posts</p>
+                ${buckets.size ? renderAnalyticsBars([...buckets]) : '<p>No timestamps available.</p>'}
+            </div>
+            <div class="analytics-panel">
+                <h5>Recorded interactions</h5>
+                <p>Totals from the available counts for each metric</p>
+                ${renderAnalyticsBars(interactions)}
+            </div>
+        </div>
+    </section>`;
+}
+
+function renderAnalyticsBars(entries) {
+    const max = entries.reduce((largest, [, value]) => Math.max(largest, value ?? 0), 0);
+    return `<ul class="analytics-bars">${entries.map(([label, value, coverage]) => `
+        <li>
+            <div class="analytics-bar-label">
+                <span>${esc(label)}</span>
+                <strong>${value === null ? 'Unavailable' : value.toLocaleString()}</strong>
+            </div>
+            <div class="analytics-track" aria-hidden="true">
+                <span style="width:${value && max ? value / max * 100 : 0}%"></span>
+            </div>
+            ${coverage ? `<small>${esc(coverage)}</small>` : ''}
+        </li>`).join('')}</ul>`;
 }
 
 function displayUsers(users, container, title) {
