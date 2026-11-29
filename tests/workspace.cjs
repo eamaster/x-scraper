@@ -2,107 +2,120 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { chromium } = require('playwright');
 
+const user = {rest_id:'10',__typename:'User',legacy:{screen_name:'northsky',name:'North Sky',followers_count:42,friends_count:7}};
 const posts = [
-    { id: '1', date: '2026-11-28T23:00:00Z', likes: 0, reposts: '3', author: 'NorthSky' },
-    { id: '2', date: '2026-11-29T01:00:00Z', likes: 12, reposts: 4, author: 'northsky', replies: 0 },
-    { id: '3', date: 'invalid', likes: '8', reposts: 'broken', author: 'fieldnotes' }
-].map(post => ({
-    __typename: 'Tweet',
-    rest_id: post.id,
-    core: { user_results: { result: { legacy: { screen_name: post.author } } } },
-    legacy: {
-        full_text: 'Sample post ' + post.id,
-        created_at: post.date,
-        favorite_count: post.likes,
-        retweet_count: post.reposts,
-        reply_count: post.replies
-    }
-}));
+    {id:'1',date:'2026-11-28T23:00:00Z',likes:0,reposts:'3'},
+    {id:'2',date:'2026-11-29T01:00:00Z',likes:12,reposts:4,replies:0},
+    {id:'3',date:'invalid',likes:'8',reposts:'broken'}
+].map(post=>({__typename:'Tweet',rest_id:post.id,core:{user_results:{result:user}},
+    views:{count:'100'},legacy:{full_text:'Sample post '+post.id,created_at:post.date,favorite_count:post.likes,
+        retweet_count:post.reposts,reply_count:post.replies}}));
+const timeline = rows => ({result:{timeline:{instructions:[{entries:rows.map(result=>({
+    content:{itemContent:{tweet_results:{result}}}
+}))}]}}});
+const community = {id_str:'25',name:'Aurora club',member_count:20};
+const list = {id_str:'34',name:'Aurora watch',subscriber_count:4};
+const fixture = {
+    '/user':{result:{data:{user:{result:user}}}},
+    '/tweet-v2':{result:{tweetResult:{result:posts[0]}}},
+    '/search-community':{result:[community]}, '/community-details':{result:community},
+    '/search-lists':{result:[list]}, '/list-details':{result:list}, '/followers':{result:[user]},
+    '/trends-locations':{result:[{name:'Manchester',country:'UK',woeid:555}]},
+    '/trends-by-location':{result:[{trends:[{name:'Aurora',tweet_volume:17},{name:'Unknown'}]}]}
+};
 
-function resultFor(items) {
-    const entries = items.map(result => ({ content: { itemContent: { tweet_results: { result } } } }));
-    return { result: { timeline: { instructions: [{ entries }] } } };
-}
-
-test('search analytics, responsive layouts, result sorting and post details', async t => {
-    const browser = await chromium.launch({ executablePath: process.env.X_SCRAPER_CHROMIUM_PATH });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ viewport: { width: 1240, height: 900 } });
-    page.setDefaultTimeout(7000);
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(() => { window.WORKER_URL_OVERRIDE = 'http://scraper.test/worker'; });
-    await page.route('http://scraper.test/**', async route => {
+test('six views, real chart library, cross-tab handoffs, theme, exports and failures', async t=>{
+    const browser = await chromium.launch({executablePath:process.env.X_SCRAPER_CHROMIUM_PATH});
+    t.after(()=>browser.close());
+    const page = await browser.newPage({viewport:{width:1240,height:900}});
+    page.setDefaultTimeout(8000);
+    const pageErrors = [];
+    const calls = [];
+    page.on('pageerror',error=>pageErrors.push(error.message));
+    await page.addInitScript(()=>{
+        window.WORKER_URL_OVERRIDE='http://scraper.test/worker';
+        window.CHART_LIBRARY_OVERRIDE='/echarts.js';
+    });
+    await page.route('http://scraper.test/**',async route=>{
         const url = new URL(route.request().url());
-        if (url.pathname !== '/worker') {
-            const assets = { '/': 'index.html', '/script.js': 'script.js', '/style.css': 'style.css', '/favicon.svg': 'favicon.svg' };
-            const path = assets[url.pathname];
-            await (path ? route.fulfill({ path }) : route.fulfill({ status: 404 }));
-            return;
-        }
-        const endpoint = url.searchParams.get('endpoint');
-        const query = url.searchParams.get('query');
-        if (query === 'error') {
-            await route.fulfill({ status: 503 });
-        } else if (endpoint === '/tweet-v2') {
-            const post = posts.find(item => item.rest_id === url.searchParams.get('pid'));
-            await route.fulfill({ json: { result: { tweetResult: { result: post } } } });
-        } else if (endpoint === '/autocomplete') {
-            await route.fulfill({ json: {} });
-        } else {
-            await route.fulfill({ json: resultFor(query === 'empty' ? [] : posts) });
-        }
+        if (url.pathname==='/echarts.js') return route.fulfill({path:'node_modules/echarts/dist/echarts.esm.min.js'});
+        if (url.pathname!=='/worker') return route.fulfill({path:url.pathname==='/' ? 'index.html' : url.pathname.slice(1)});
+        const key=url.searchParams.get('endpoint'), query=url.searchParams.get('query');
+        calls.push(key);
+        if (query==='quota') return route.fulfill({status:429,json:{error:'Quota',code:'RATE_LIMIT',retryAfter:60}});
+        if (query==='empty') return route.fulfill({json:timeline([])});
+        return route.fulfill({json:fixture[key] ?? timeline(posts),headers:{'X-Cache':'HIT'}});
     });
     await page.goto('http://scraper.test/');
-    const query = page.locator('#search-query');
-    const results = page.locator('#search-results');
-    await query.fill('<b>fixture</b>');
-    await query.press('Enter');
-    const panels = results.locator('.analytics-panel');
-    await panels.first().waitFor();
-    assert.equal(await panels.count(), 4);
-    assert.match(await panels.nth(0).innerText(), /2\/3 posts dated[\s\S]*2026-11-28[\s\S]*2026-11-29/);
-    assert.match(await panels.nth(1).innerText(), /Likes\s+20\s+3\/3 posts[\s\S]*Reposts\s+7\s+2\/3 posts[\s\S]*Replies\s+0\s+1\/3 posts/);
-    assert.match(await panels.nth(2).innerText(), /@northsky\s+2/);
-    assert.match(await panels.nth(3).innerText(), /01:00\s+1[\s\S]*23:00\s+1/);
-    assert.equal(await results.locator('.results-heading b').count(), 0);
+    const active=()=>page.locator('[role=tabpanel]:visible');
+    const tab=name=>page.getByRole('tab',{name,exact:true}).click();
+    const trigger=name=>active().getByRole('button',{name,exact:true}).click();
+    await active().getByLabel('Query').fill('fixture');
+    await trigger('Search');
+    await active().getByText('3 of 3 returned posts').waitFor();
+    await active().locator('canvas').first().waitFor();
+    assert.equal(await active().locator('.chart-card').count(),5);
+    assert.match(await active().innerText(),/Replies · 0.0% · 0 avg · 1\/3 posts/);
+    await trigger('Show local hours');
+    await active().getByText('Local time',{exact:true}).waitFor();
+    const theme=page.locator('#theme');
+    await theme.click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    await trigger('Posts');
+    await active().getByLabel('Sort').selectOption('Likes');
+    assert.match(await active().locator('.item').first().innerText(),/Sample post 2/);
+    await active().getByLabel('Keyword').fill('post 1');
+    assert.equal(await active().locator('.item').count(),1);
+    await active().getByText('Export data',{exact:true}).click();
+    const download=page.waitForEvent('download');
+    await trigger('CSV');
+    assert.equal((await download).suggestedFilename(),'x-scraper.csv');
+    await trigger('Inspect Tweet');
+    await active().getByText('Sample post 1',{exact:true}).waitFor();
+    assert.equal(await active().getByLabel('Tweet ID or URL').inputValue(),'1');
+    await trigger('Open author');
+    await active().getByText('Follower-to-following ratio').waitFor();
+    await trigger('Tweets');
+    await active().getByText('3 of 3 returned posts').waitFor();
+    await trigger('Followers');
+    await active().getByText('Followers · 1').waitFor();
+    assert.equal(calls.filter(path=>path==='/user').length,1);
 
-    for (const width of [1240, 768, 390, 320]) {
-        await page.setViewportSize({ width, height: 900 });
-        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        const first = await panels.first().boundingBox();
-        const second = await panels.nth(1).boundingBox();
-        assert(width <= 768 ? second.y > first.y : second.x > first.x);
+    await tab('Communities');
+    await active().getByLabel('Search communities').fill('aurora');
+    await trigger('Search');
+    await trigger('Select community');
+    await active().getByText('Community details · 1').waitFor();
+    await trigger('Tweets');
+    await active().getByText('3 of 3 returned posts').waitFor();
+
+    await tab('Lists');
+    await active().getByLabel('Search lists').fill('aurora');
+    await trigger('Search');
+    await trigger('Select list');
+    await active().getByText('List details · 1').waitFor();
+    await trigger('Timeline');
+    await active().getByText('3 of 3 returned posts').waitFor();
+
+    await tab('Trends');
+    await active().getByText('6 searchable locations').waitFor();
+    await active().getByLabel('Location',{exact:true}).fill('Manchester, UK');
+    await trigger('Get trends');
+    await active().getByText('Trending topics by volume').waitFor();
+    await active().getByText('Volume unavailable',{exact:true}).waitFor();
+
+    for (const width of [1240,390,320]) {
+        await page.setViewportSize({width,height:900});
+        for (const label of ['Search','User Info','Tweet Details','Communities','Lists','Trends']) {
+            await tab(label);
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),label+' at '+width);
+        }
     }
-    await results.getByRole('button', { name: 'Posts', exact: true }).focus();
-    await page.keyboard.press('Enter');
-    const sort = results.getByLabel('Sort posts');
-    await sort.selectOption('likes');
-    assert.match(await results.locator('.tweet-card').first().innerText(), /Sample post 2/);
-    await sort.selectOption('newest');
-    assert.match(await results.locator('.tweet-card').last().innerText(), /Sample post 3/);
-    await results.getByRole('button', { name: 'Analytics' }).click();
-    await page.locator('.search-suggestions summary').click();
-    await page.locator('#autocomplete-input').fill('fixture');
-    await page.locator('#autocomplete-btn').click();
-    await page.locator('#suggestion-results h3').waitFor();
-    assert.equal(await panels.count(), 4);
-
-    await page.locator('[data-tab=tweet]').click();
-    await page.locator('#tweet-search-input').fill('fixture');
-    await page.locator('#search-tweets-btn').click();
-    const tweetResults = page.locator('#tweet-search-results');
-    await tweetResults.getByRole('button', { name: 'Posts', exact: true }).click();
-    await tweetResults.getByRole('button', { name: 'View post details' }).first().click();
-    await page.locator('#tweet-details').getByText('Sample post 1', { exact: false }).waitFor();
-    assert.equal(await page.locator('#tweet-id-input').inputValue(), '1');
-
-    await page.locator('[data-tab=search]').click();
-    for (const [value, message] of [['empty', 'No results found for this query.'], ['error', 'Search failed. Try another query.']]) {
-        await query.fill(value);
-        await query.press('Enter');
-        await results.getByText(message).waitFor();
-        assert.equal(await panels.count(), 0);
+    await tab('Search');
+    for (const [query,message] of [['empty','No posts were returned.'],['quota','Try again in 60 seconds.']]) {
+        await active().getByLabel('Query').fill(query);
+        await trigger('Search');
+        await active().getByText(message,{exact:false}).waitFor();
     }
-    assert.deepEqual(errors, []);
+    assert.deepEqual(pageErrors,[]);
 });

@@ -1,109 +1,73 @@
-/**
- * Cloudflare Worker - Twitter API Proxy
- * 
- * This worker acts as a secure proxy between your frontend and the RapidAPI Twitter API.
- * It keeps your API key secret on the server side.
- * 
- * Setup Instructions:
- * 1. Go to Cloudflare Dashboard > Workers & Pages
- * 2. Create a new Worker
- * 3. Copy this code into the worker
- * 4. Add environment variable: RAPIDAPI_KEY with your API key
- * 5. Deploy the worker
- * 6. Update the WORKER_URL in script.js with your worker's URL
- */
+import { limits, origins, policy, routes, upstream } from './src/config.js';
+import { retrySeconds } from './src/api/retry.js';
 
-const RAPIDAPI_HOST = 'twitter241.p.rapidapi.com';
-
-function buildCors(origin) {
-  const allowed = ['https://hesam.me']; // production origin only
-  const allow = allowed.includes(origin) ? origin : '';
-  return {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': allow || 'null',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Max-Age': '86400'
-  };
-}
+const allowed = new Map(Object.values(routes).map(route => [route.path, route]));
+const numeric = new Set(['user','count','pid','listId','communityId','woeid','topicId']);
 
 export default {
-  async fetch(request, env) {
-    // Get the API key from environment variables
-    const apiKey = env.RAPIDAPI_KEY;
-    
-    const origin = request.headers.get('Origin') || '';
-    
-    if (!apiKey) {
-      return new Response(JSON.stringify({ error: 'API key not configured' }), {
-        status: 500,
-        headers: buildCors(origin)
-      });
-    }
-
-    // Handle CORS preflight requests
-    if (request.method === 'OPTIONS') {
-      return new Response(null, {
-        headers: buildCors(origin)
-      });
-    }
-
-    // Only allow GET requests
-    if (request.method !== 'GET') {
-      return new Response(JSON.stringify({ error: 'Method not allowed' }), {
-        status: 405,
-        headers: buildCors(origin)
-      });
-    }
-
-    try {
-      // Parse the request URL
-      const url = new URL(request.url);
-      const endpoint = url.searchParams.get('endpoint');
-
-      if (!endpoint) {
-        return new Response(JSON.stringify({ error: 'Missing endpoint parameter' }), {
-          status: 400,
-          headers: buildCors(origin)
+    async fetch(request, env, ctx) {
+        const origin = request.headers.get('Origin');
+        const cors = new Headers({
+            Vary:'Origin', 'Access-Control-Allow-Methods':'GET, OPTIONS',
+            'Access-Control-Allow-Headers':'Content-Type',
+            'Access-Control-Expose-Headers':'X-Cache, Retry-After'
         });
-      }
-
-      // Build the API URL with all query parameters except 'endpoint'
-      const apiUrl = new URL(`https://${RAPIDAPI_HOST}${endpoint}`);
-      
-      // Copy all query parameters except 'endpoint' to the API URL
-      for (const [key, value] of url.searchParams) {
-        if (key !== 'endpoint') {
-          apiUrl.searchParams.set(key, value);
+        if (origins.includes(origin)) cors.set('Access-Control-Allow-Origin', origin);
+        function fail(status, code, error, retryAfter = null) {
+            const headers = new Headers(cors);
+            headers.set('Cache-Control','no-store');
+            if (retryAfter !== null) headers.set('Retry-After',retryAfter);
+            return Response.json({error,code,retryAfter}, {status,headers});
         }
-      }
-
-      // Make the request to RapidAPI
-      const apiResponse = await fetch(apiUrl.toString(), {
-        method: 'GET',
-        headers: {
-          'X-RapidAPI-Key': apiKey,
-          'X-RapidAPI-Host': RAPIDAPI_HOST
+        if (!origins.includes(origin)) return fail(403,'ORIGIN_DENIED','Origin is not allowed.');
+        if (request.method === 'OPTIONS') return new Response(null,{status:204,headers:cors});
+        if (request.method !== 'GET') return fail(405,'METHOD_DENIED','Use GET.');
+        const url = new URL(request.url);
+        const route = allowed.get(url.searchParams.get('endpoint'));
+        if (!route || url.searchParams.getAll('endpoint').length !== 1) return fail(400,'INVALID_ENDPOINT','Unknown endpoint.');
+        const destination = new URL(route.path, 'https://' + upstream);
+        const key = new URL(url.origin);
+        key.searchParams.set('endpoint',route.path);
+        for (const [name,value] of url.searchParams) {
+            if (name === 'endpoint') continue;
+            if (!route.keys.includes(name) || url.searchParams.getAll(name).length !== 1 || !value.trim() || value.length > 512 ||
+                (numeric.has(name) && !/^\d{1,24}$/.test(value)) ||
+                (name === 'count' && (Number(value) > limits.max || Number(value) < 1))) {
+                return fail(400,'INVALID_PARAMETER','Invalid query parameter.');
+            }
+            destination.searchParams.set(name,value);
+            key.searchParams.set(name,value);
         }
-      });
-
-      // Get the response data
-      const data = await apiResponse.json();
-
-      // Return the response with CORS headers
-      const corsHeaders = buildCors(origin);
-      corsHeaders['Cache-Control'] = 'public, max-age=300'; // Cache for 5 minutes
-      return new Response(JSON.stringify(data), {
-        status: apiResponse.status,
-        headers: corsHeaders
-      });
-
-    } catch (error) {
-      return new Response(JSON.stringify({ error: error.message }), {
-        status: 500,
-        headers: buildCors(origin)
-      });
+        key.searchParams.sort();
+        function respond(response, cacheStatus) {
+            const headers = new Headers(cors);
+            headers.set('Content-Type','application/json');
+            headers.set('X-Cache',cacheStatus);
+            headers.set('Cache-Control','no-store');
+            return new Response(response.body,{headers});
+        }
+        const edge = globalThis.caches?.default;
+        const cached = await edge?.match(key.href).catch(() => null);
+        if (cached) return respond(cached,'HIT');
+        if (!env.RAPIDAPI_KEY) return fail(503,'NOT_CONFIGURED','Service is unavailable.');
+        try {
+            const response = await fetch(destination,{
+                headers:{'X-RapidAPI-Key':env.RAPIDAPI_KEY,'X-RapidAPI-Host':upstream},
+                redirect:'error', signal:AbortSignal.timeout(policy.timeout)
+            });
+            const retryAfter = retrySeconds(response.headers.get('Retry-After'));
+            if (response.status === 429) return fail(429,'RATE_LIMIT','API quota reached.',retryAfter);
+            if (!response.ok) return fail(response.status === 404 ? 404 : 502,'UPSTREAM_ERROR','Upstream request failed.',retryAfter);
+            if (!response.headers.get('Content-Type')?.includes('json')) return fail(502,'INVALID_RESPONSE','Upstream response was not JSON.');
+            const bytes = await response.arrayBuffer();
+            const payload = JSON.parse(new TextDecoder().decode(bytes));
+            if (payload.error || payload.errors?.length) return fail(502,'UPSTREAM_ERROR','Upstream request failed.');
+            if (edge) ctx.waitUntil(edge.put(key.href,new Response(bytes,{
+                headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=' + route.ttl}
+            })).catch(() => {}));
+            return respond(new Response(bytes),'MISS');
+        } catch {
+            return fail(502,'UPSTREAM_UNAVAILABLE','Upstream service is unavailable.');
+        }
     }
-  }
 };
-
