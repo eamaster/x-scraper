@@ -1,4 +1,6 @@
-let state = {active:'search', theme:'light', datasets:{}, filters:{}};
+import { home } from '../config.js';
+
+let state = {active:home, online:navigator.onLine, source:null, theme:'light', datasets:{}, filters:{}};
 const listeners = new Set();
 export const store = {
     get: () => state,

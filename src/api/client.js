@@ -30,7 +30,7 @@ export async function request(name, params, signal) {
                 throw Object.assign(new Error(message), {status:response.status, retryAfter});
             }
             const received = Date.now();
-            const result = {data, received, expires: received + route.ttl * 1000, source: response.headers.get('X-Cache') === 'HIT' ? 'edge' : 'live'};
+            const result = {data, received, expires: received + route.ttl * 1000, source: ({HIT:'edge',MISS:'miss',OFFLINE:'offline'}[response.headers.get('X-Cache')] ?? 'live')};
             cache.delete(key);
             cache.set(key, result);
             if (cache.size > policy.maxCache) cache.delete(cache.keys().next().value);

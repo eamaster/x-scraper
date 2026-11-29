@@ -8,7 +8,7 @@ const posts = [
     {id:'2',date:'2026-11-29T01:00:00Z',likes:12,reposts:4,replies:0},
     {id:'3',date:'invalid',likes:'8',reposts:'broken'}
 ].map(post=>({__typename:'Tweet',rest_id:post.id,core:{user_results:{result:user}},
-    views:{count:'100'},legacy:{full_text:'Sample post '+post.id,created_at:post.date,favorite_count:post.likes,
+    views:{count:'100'},legacy:{full_text:'Sample post '+post.id+(post.id==='2'?' #Aurora @skywatch':''),created_at:post.date,favorite_count:post.likes,
         retweet_count:post.reposts,reply_count:post.replies}}));
 const timeline = rows => ({result:{timeline:{instructions:[{entries:rows.map(result=>({
     content:{itemContent:{tweet_results:{result}}}
@@ -27,7 +27,7 @@ const fixture = {
 test('six views, real chart library, cross-tab handoffs, theme, exports and failures', async t=>{
     const browser = await chromium.launch({executablePath:process.env.X_SCRAPER_CHROMIUM_PATH});
     t.after(()=>browser.close());
-    const page = await browser.newPage({viewport:{width:1240,height:900}});
+    const page = await browser.newPage({serviceWorkers:'block',viewport:{width:1240,height:900}});
     page.setDefaultTimeout(8000);
     const pageErrors = [];
     const calls = [];
@@ -63,13 +63,25 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
     await active().getByLabel('Query').fill('fixture');
     await trigger('Search');
     await active().getByText('3 of 3 returned posts').waitFor();
+    await active().locator('.chart').first().evaluate(node=>node.scrollIntoView({block:'center'}));
     await active().locator('canvas').first().waitFor();
-    assert.equal(await active().locator('.chart-card').count(),5);
+    assert.equal(await active().locator('.chart-card').count(),6);
+    await active().getByText('Top hashtags and mentions',{exact:true}).waitFor();
+    await active().locator('.chart-card').filter({hasText:'Top hashtags and mentions'}).getByText('View chart data').click();
+    await active().getByRole('button',{name:'Open #aurora',exact:true}).click();
+    await active().getByText('Active Filter · #aurora').waitFor();
+    assert.equal(await active().locator('.item').count(),1);
+    await trigger('Clear');
+    assert.equal(await active().locator('.item').count(),3);
+    await trigger('Analytics');
     assert.match(await active().innerText(),/Replies · 0.0% · 0 avg · 1\/3 posts/);
     await trigger('Show local hours');
     await active().getByText('Local time',{exact:true}).waitFor();
     const theme=page.locator('#theme');
+    const themeColor=page.locator('meta[name=theme-color]');
+    const before=await themeColor.getAttribute('content');
     await theme.click();
+    assert.notEqual(await themeColor.getAttribute('content'),before);
     assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
     await trigger('Posts');
     await active().getByLabel('Sort').selectOption('Likes');
@@ -148,5 +160,15 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
         await trigger('Search');
         await active().getByText(message,{exact:false}).waitFor();
     }
+    await tab('Trends');
+    await page.getByRole('link',{name:'X Scraper Home'}).click();
+    assert.equal(new URL(page.url()).hash,'#search');
+    assert.equal(await tabIsSelected(page,'Search'),true);
+    await page.keyboard.press('2');
+    assert.equal(await tabIsSelected(page,'User Info'),true);
     assert.deepEqual(pageErrors,[]);
 });
+
+async function tabIsSelected(page,name) {
+    return (await page.getByRole('tab',{name,exact:true}).getAttribute('aria-selected'))==='true';
+}

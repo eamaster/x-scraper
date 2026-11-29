@@ -100,7 +100,14 @@ export function chart(title, description, option, fallback, onSelect) {
             instance.on('click', event => onSelect?.(event.data?.action));
             const resize = new ResizeObserver(() => instance.resize());
             resize.observe(graph);
-            const theme = () => instance.setOption(themed());
+            const theme = () => {
+                const next=themed();
+                const update={textStyle:next.textStyle};
+                for (const axis of ['xAxis','yAxis']) if (next[axis]) {
+                    update[axis]={axisLabel:next[axis].axisLabel,nameTextStyle:next[axis].nameTextStyle};
+                }
+                instance.setOption(update);
+            };
             document.addEventListener('themechange',theme);
             graph.addEventListener('chartdispose',() => {
                 resize.disconnect();
@@ -140,15 +147,17 @@ export function ranked(title, description, values, onSelect) {
     } : null,values.slice(0,limits.chart),onSelect);
 }
 
-export function analytics(rows, inspect, author) {
+export function analytics(rows, inspect, select) {
     const summary = summarize(rows);
     const engagement = summary.filter(item=>item.total != null);
     const total = engagement.reduce((sum,item)=>sum+item.total,0);
     const breakdown = chart('Engagement breakdown','Share of reported likes, reposts and replies',total ? {
         series:[{type:'pie',radius:['45%','73%'],data:engagement.map(item=>({
-            name:item.label,value:item.total,itemStyle:{color:palette[item.color]}
+            name:item.label,value:item.total,action:item.key,itemStyle:{color:palette[item.color]}
         })),label:{show:false}}]
-    } : null,[]);
+    } : null,engagement.map(item=>[item.label,item.total,item.key]),key=>{
+        if (key) select(metrics.find(([id])=>id===key)[1]+' greater than zero',row=>row[key]>0);
+    });
     const coverage = document.createElement('ul');
     for (const item of summary) {
         const avg = item.average?.toLocaleString(undefined,{maximumFractionDigits:1}) ?? 'Unavailable';
@@ -164,6 +173,7 @@ export function analytics(rows, inspect, author) {
     const authorRows = [...authors].sort((a,b)=>b[1]-a[1]).map(([name,value])=>['@'+name,value,name]);
     const hourPanel = document.createElement('section');
     const control = text('button','Show local hours');
+    control.type='button';
     let local = false;
     function drawHours() {
         disposeCharts(hourPanel);
@@ -173,8 +183,16 @@ export function analytics(rows, inspect, author) {
             xAxis:{type:'category',data:labels,axisLabel:{interval:3}},
             yAxis:{type:'category',data:['Posts']},
             visualMap:{show:false,min:0,max:Math.max(1,...values),inRange:{color:[emptyChartColor,palette[4]]}},
-            series:[{type:'heatmap',data:values.map((value,i)=>[i,0,value])}]
-        } : null,labels.map((label,i)=>[label,values[i]]));
+            series:[{type:'heatmap',data:values.map((value,i)=>({value:[i,0,value],action:value ? {hour:i} : null}))}]
+        } : null,labels.map((label,i)=>[label,values[i],values[i] ? {hour:i} : null]),action=>{
+            if (!action) return;
+            const isLocal=local;
+            select(labels[action.hour]+' '+(isLocal?'local':'UTC'),row=>{
+                if (row.timestamp==null) return false;
+                const date=new Date(row.timestamp);
+                return (isLocal?date.getHours():date.getUTCHours())===action.hour;
+            });
+        });
         hourPanel.replaceChildren(control,graph);
         control.textContent = local ? 'Show UTC hours' : 'Show local hours';
     }
@@ -204,8 +222,17 @@ export function analytics(rows, inspect, author) {
         kpis.append(card);
     }
     const grid = document.createElement('div');
-    grid.className = 'chart-grid';
-    grid.append(timeline(rows),breakdown,ranked('Most active authors','Posts per author · Select a bar to open User Info',authorRows,author),hourPanel,scatter);
+    const terms=new Map();
+    const tokens=row=>new Set(row.text.toLowerCase().match(/[#@][\p{L}\p{N}_\p{M}]+/gu) ?? []);
+    for (const row of rows) for (const token of tokens(row)) terms.set(token,(terms.get(token) ?? 0)+1);
+    const rankedTerms=[...terms].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).map(([term,total])=>[term,total,term]);
+    grid.className = 'chart-grid analytics-grid';
+    grid.append(timeline(rows),breakdown,ranked('Most active authors','Posts per author · Select to filter results',authorRows,name=>{
+        if (name) select('@'+name,row=>row.author?.toLowerCase()===name);
+    }),hourPanel,scatter);
+    if (rankedTerms.length) grid.append(ranked('Top hashtags and mentions','Posts containing each term · Select to filter results',rankedTerms,term=>{
+        if (term) select(term,row=>tokens(row).has(term));
+    }));
     const root = document.createElement('div');
     root.append(kpis,grid);
     return root;

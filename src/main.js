@@ -1,8 +1,10 @@
+import { home, navigation, themeIcons } from './config.js';
+import { setupPwa } from './pwa.js';
 import { request } from './api/client.js';
 import { disposeCharts } from './charts/index.js';
-import { button, el, skeleton, status } from './components/ui.js';
+import { button, el, icon, skeleton, status } from './components/ui.js';
 import { store } from './state/store.js';
-import { tabs, views } from './views/index.js';
+import { views } from './views/index.js';
 
 const nav = document.querySelector('#tabs');
 const workspace = document.querySelector('#workspace');
@@ -20,6 +22,7 @@ const actions = {
     },
     cancel: target => requests.get(target)?.abort(),
     async run(target, operation) {
+        if (!store.get().online) return;
         actions.cancel(target);
         const controller = new AbortController();
         requests.set(target,controller);
@@ -36,7 +39,9 @@ const actions = {
             target.replaceChildren(...(latest ? [status(latest),node] : [node]));
             if (latest) {
                 const {datasets} = store.get();
-                store.set({datasets:{...datasets,[target.closest('[data-panel]')?.dataset.panel]:latest}});
+                const key=target.closest('[data-panel]')?.dataset.panel;
+                const count=node.querySelector?.('[data-result-count]')?.dataset.resultCount ?? node.dataset?.resultCount;
+                store.set({datasets:{...datasets,[key]:{...latest,count}},source:latest.source});
             }
         } catch (error) {
             if (controller.signal.aborted) {
@@ -44,7 +49,7 @@ const actions = {
                 return;
             }
             target.replaceChildren(el('p',error.message,{role:'alert',class:'notice error'}),
-                button('Retry',()=>actions.run(target,operation)));
+                button('Retry',()=>actions.run(target,operation),{'data-network':''}));
         } finally {
             if (requests.get(target)===controller) {
                 requests.delete(target);
@@ -54,30 +59,38 @@ const actions = {
     }
 };
 
-function navigate(key,value) {
+function navigate(key,value,{reset=false,writeHash=true}={}) {
+    if (writeHash && location.hash!=='#'+key) history.pushState(null,'','#'+key);
     const previous = panels.get(store.get().active);
-    if (previous?.dataset.panel !== key || value != null) {
+    if (previous?.dataset.panel !== key || value != null || reset) {
         for (const [target,controller] of requests) if (previous?.contains(target)) controller.abort();
     }
     let panel = panels.get(key);
-    if (!panel || value != null) {
+    if (!panel || value != null || reset) {
         if (panel) {
             disposeCharts(panel);
             panel.remove();
         }
-        const label = tabs.find(([id])=>id===key)[1];
+        const label = navigation.find(([id])=>id===key)[1];
         panel = el('section',null,{id:'panel-'+key,'data-panel':key,role:'tabpanel','aria-labelledby':'tab-'+key});
         panel.append(el('h2',label));
         panels.set(key,panel);
         workspace.append(panel);
+        if (reset || value != null) {
+            const {datasets,filters}=store.get();
+            store.set({datasets:{...datasets,[key]:undefined},filters:{...filters,[key]:undefined}});
+        }
         views[key](panel,actions,value);
     }
     store.set({active:key});
     if (value != null) panel.querySelector('input')?.focus();
 }
 
-for (const [key,label] of tabs) {
-    const control = button(label,()=>navigate(key),{role:'tab',id:'tab-'+key,'aria-controls':'panel-'+key,'data-tab':key});
+for (const [key,label,shortcut,path] of navigation) {
+    const control = button(label,()=>navigate(key),{role:'tab',id:'tab-'+key,'aria-controls':'panel-'+key,'data-tab':key,'aria-keyshortcuts':shortcut,'aria-label':label});
+    const badge=el('small',null,{class:'tab-badge','aria-hidden':'true',hidden:''});
+    control.prepend(icon(path));
+    control.append(badge);
     control.addEventListener('keydown',event=>{
         const keys = [...triggers.keys()];
         const i = keys.indexOf(key);
@@ -96,13 +109,26 @@ store.subscribe(state=>{
         const active = key===state.active;
         control.setAttribute('aria-selected',String(active));
         control.tabIndex=active ? 0 : -1;
+        const badge=control.lastElementChild;
+        const dataset=state.datasets[key];
+        badge.hidden=!dataset;
+        badge.textContent=dataset?.count ?? '•';
         const panel = panels.get(key);
         if (panel) panel.hidden=!active;
     }
+    document.documentElement.toggleAttribute('data-offline',!state.online);
+    for (const control of workspace.querySelectorAll('[data-network]')) control.disabled=!state.online;
+    document.querySelector('#offline').hidden=state.online;
+    document.querySelector('#live-status').textContent=(state.online?'Online':'Offline')+
+        (state.source ? ' · '+({live:'Live',miss:'Cache miss',edge:'Cache hit',session:'Session cache',offline:'Offline cache'}[state.source] ?? state.source) : '');
     if (document.documentElement.dataset.theme !== state.theme) {
         document.documentElement.dataset.theme=state.theme;
         theme.setAttribute('aria-pressed',String(state.theme==='dark'));
-        theme.textContent=state.theme==='dark' ? 'Light theme' : 'Dark theme';
+        const label=state.theme==='dark' ? 'Switch to Light theme' : 'Switch to Dark theme';
+        theme.title=label;
+        theme.setAttribute('aria-label',label);
+        theme.replaceChildren(icon(themeIcons[state.theme]));
+        document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.documentElement).getPropertyValue('--app-theme').trim();
         document.dispatchEvent(new Event('themechange'));
     }
 });
@@ -114,4 +140,25 @@ theme.addEventListener('click',()=>{
     store.set({theme:next});
     try {localStorage.setItem('x-scraper-theme',next);} catch {}
 });
-navigate('search');
+function readRoute() {
+    const key=location.hash.slice(1);
+    navigate(navigation.some(([id])=>id===key)?key:home,undefined,{writeHash:false});
+}
+window.addEventListener('hashchange',readRoute);
+document.querySelector('.brand-home').addEventListener('click',event=>{
+    event.preventDefault();
+    navigate(home,undefined,{reset:true});
+    window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    triggers.get(home).focus({preventScroll:true});
+});
+document.addEventListener('keydown',event=>{
+    if (event.defaultPrevented || event.isComposing || event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
+        event.target.closest('input, textarea, select, [contenteditable]')) return;
+    const tab=navigation.find(([, ,shortcut])=>shortcut===event.key);
+    if (!tab) return;
+    navigate(tab[0]);
+    triggers.get(tab[0]).focus();
+});
+for (const name of ['online','offline']) window.addEventListener(name,()=>store.set({online:navigator.onLine}));
+setupPwa(document.querySelector('#install'),document.querySelector('#update'));
+readRoute();

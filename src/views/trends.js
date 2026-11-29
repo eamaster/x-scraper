@@ -31,7 +31,7 @@ export function trends(root,api) {
         });
     }
     const chips = el('div',null,{class:'segments','aria-label':'Quick locations'});
-    for (const [name] of locations) chips.append(button(name,()=>{input.control.value=name;load();}));
+    for (const [name] of locations) chips.append(button(name,()=>{input.control.value=name;load();},{'data-network':''}));
     const loadLocations = () => api.run(status,async get=>{
         const data = await get('locations',{});
         for (const row of records(data)) if (row.name && row.woeid) {
@@ -41,6 +41,6 @@ export function trends(root,api) {
         options();
         return el('small',presets.size+' searchable locations');
     });
-    root.append(controlBar([input],'Get trends',load),list,chips,button('Load available locations',loadLocations),status,output);
+    root.append(controlBar([input],'Get trends',load),list,chips,button('Load available locations',loadLocations,{'data-network':''}),status,output);
     loadLocations();
 }

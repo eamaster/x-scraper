@@ -8,4 +8,3 @@ export const views = { search, user, tweet, trends,
     community:(root,api)=>collection(root,api,'community'),
     lists:(root,api)=>collection(root,api,'list')
 };
-export const tabs = [['search','Search'],['user','User Info'],['tweet','Tweet Details'],['community','Communities'],['lists','Lists'],['trends','Trends']];

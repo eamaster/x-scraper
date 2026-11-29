@@ -14,6 +14,7 @@ export function search(root, api) {
         closeSuggestions();
         return api.run(output,async get=>{
             const params = {query:query.control.value.trim(),type:type.control.value,count:max.control.value};
+            if (!params.query) return empty('Enter a search query.');
             const extract = params.type === 'People' ? users : posts;
             let rows = extract(await get('search',params));
             if (!rows.length) rows = extract(await get('legacySearch',params));
