@@ -1,3 +1,4 @@
+import { insights } from './insights.js';
 import { limits, metrics } from '../config.js';
 import { analytics, disposeCharts, summarize } from '../charts/index.js';
 
@@ -150,10 +151,11 @@ export function postWorkspace(rows, actions) {
         chipText.textContent=chartFilter ? 'Active Filter · '+chartFilter.label : '';
         feedback.textContent = filtered.length+' of '+rows.length+' returned posts';
         choices.forEach((choice,i)=>choice.setAttribute('aria-pressed',String(mode===['Analytics','Posts'][i])));
+        body.querySelector('.insights')?.dispatchEvent(new Event('insightsdispose'));
         disposeCharts(body);
         body.replaceChildren();
         if (!filtered.length) body.append(empty('No posts match these filters.'));
-        else if (mode==='Analytics') body.append(analytics(filtered,actions.inspect,select));
+        else if (mode==='Analytics') body.append(insights(filtered,{button,el}),analytics(filtered,actions.inspect,select));
         else paged(body,filtered,row=>postCard(row,actions));
     }
     for (const item of [keyword,author,media,sort]) item.control.addEventListener('input',draw);

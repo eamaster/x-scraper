@@ -2,7 +2,7 @@
   "name": "x-scraper",
   "private": true,
   "scripts": {
-    "lint": "for file in $(find src tests -type f \\( -name '*.js' -o -name '*.cjs' \\)) cloudflare-worker.js sw.js scripts/stage.mjs; do node --check \"$file\" || exit 1; done",
+    "lint": "for file in $(find src tests -type f \\( -name '*.js' -o -name '*.cjs' \\)) cloudflare-worker.js worker-insights.js sw.js scripts/stage.mjs scripts/brand-icons.mjs; do node --check \"$file\" || exit 1; done",
     "test": "node --test tests/*.cjs"
   },
   "devDependencies": {

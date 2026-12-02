@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#0A84FF"/>
-  <text x="50%" y="50%" text-anchor="middle" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif" font-size="42" font-weight="700" fill="#FFFFFF" dominant-baseline="central">✖</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <title>X Scraper</title>
+  <rect x="4" y="4" width="184" height="184" rx="60" fill="#191a32"/>
+  <path fill="#fff" d="m47 39 12-9 90 119-12 9zM48 151 139 33l5 4-91 118z"/>
 </svg>

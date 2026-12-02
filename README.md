@@ -79,3 +79,9 @@ Cloudflare publishes the Worker separately. Follow the [Worker deployment guide]
 ## Releases
 
 GitHub Releases are versioned snapshots of the tested frontend. Use the staged ZIP for static hosting and the source archive for development. For maintainers, update the version in `package.json` and `package-lock.json` together with the release notes. The Pages workflow publishes a release after a verified `main` deployment when that version has no existing release.
+
+### Branding and AI insights
+
+The header and favicon share `favicon.svg`. The PWA PNG sizes are generated from that source with `node scripts/brand-icons.mjs` (requires Inkscape). Rebuild both PNGs whenever the SVG changes.
+
+The analytics view shows measured patterns for the filtered result set. **Analyze with AI** sends only aggregate counts and averages to the Worker. The model summarizes posting hours, author concentration, and engagement coverage. The deterministic charts remain the source for exact numbers. Production activation requires the [Worker bindings](CLOUDFLARE_SETUP.md#analytics-insights).

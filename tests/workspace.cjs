@@ -40,6 +40,11 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
     });
     await page.route('http://scraper.test/**',async route=>{
         const url = new URL(route.request().url());
+        if (url.pathname==='/analytics-insights') {
+            assert.equal(route.request().method(),'POST');
+            assert.equal(route.request().postDataJSON().posts,3);
+            return route.fulfill({json:{insight:'Reviewed three posts.'}});
+        }
         if (url.pathname==='/echarts.js') return route.fulfill({path:'node_modules/echarts/dist/echarts.esm.min.js'});
         if (url.pathname!=='/worker') return route.fulfill({path:url.pathname==='/' ? 'index.html' : url.pathname.slice(1)});
         const key=url.searchParams.get('endpoint'), query=url.searchParams.get('query');
@@ -65,6 +70,10 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
     await active().getByText('3 of 3 returned posts').waitFor();
     await active().locator('.chart').first().evaluate(node=>node.scrollIntoView({block:'center'}));
     await active().locator('canvas').first().waitFor();
+    assert.equal(await page.locator('link[rel=icon]').getAttribute('href'),
+        await page.locator('.brand-home img').getAttribute('src'));
+    await trigger('Analyze with AI');
+    await active().getByText('Reviewed three posts.',{exact:true}).waitFor();
     assert.equal(await active().locator('.chart-card').count(),6);
     await active().getByText('Top hashtags and mentions',{exact:true}).waitFor();
     await active().locator('.chart-card').filter({hasText:'Top hashtags and mentions'}).getByText('View chart data').click();
