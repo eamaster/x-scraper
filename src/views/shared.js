@@ -1,14 +1,17 @@
+import { insights } from '../components/insights.js';
 import { limits } from '../config.js';
 import { posts } from '../api/normalize.js';
 import { button, el, empty, exportMenu, field, paged, postWorkspace } from '../components/ui.js';
 
-export function result(label, rows, build) {
+export function result(label, rows, build, kind) {
     const root = el('section',null,{'data-result-count':rows.length});
     const head = el('div',null,{class:'result-head'});
     head.append(el('h2',label+' · '+rows.length),exportMenu(()=>rows));
     const cards = el('div');
     paged(cards,rows,build);
-    root.append(head,cards);
+    root.append(head);
+    if (kind && rows.length) root.append(insights(rows,{button,el},kind));
+    root.append(cards);
     return root;
 }
 

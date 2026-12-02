@@ -1,11 +1,14 @@
+import { insights } from '../components/insights.js';
+import { autocomplete } from '../components/autocomplete.js';
 import { posts, users } from '../api/normalize.js';
 import { chart, timeline } from '../charts/index.js';
-import { controlBar, el, empty, exportMenu, itemCard, limit, postWorkspace, userCard } from '../components/ui.js';
+import { button, controlBar, el, empty, exportMenu, itemCard, limit, postWorkspace, userCard } from '../components/ui.js';
 import { result, segments, textField } from './shared.js';
 
 export function user(root, api, value) {
     const handle = textField('Username','Username or @handle');
     handle.control.value = value ?? '';
+    const closeSuggestions=autocomplete(handle,{peopleOnly:true});
     const max = limit();
     const profile = el('div'), output = el('div');
     const getProfile = async get => {
@@ -15,6 +18,7 @@ export function user(root, api, value) {
         return account;
     };
     const load = () => api.run(profile,async get=>{
+        closeSuggestions();
         const account = await getProfile(get);
         const section = el('section');
         section.append(itemCard('@'+account.handle+' · '+account.name,account.description),exportMenu(()=>account));
@@ -22,6 +26,7 @@ export function user(root, api, value) {
         section.append(chart('Follower-to-following ratio','Followers per account followed',ratio==null ? null : {
             series:[{type:'gauge',max:Math.max(1,Math.ceil(ratio)),progress:{show:true},detail:{formatter:value=>value.toFixed(2)+'×'},data:[{value:ratio}]}]
         },[['Followers',account.followers??'Unavailable'],['Following',account.following??'Unavailable']]));
+        section.append(insights([account],{button,el},'people'));
         return section;
     });
     const categories = [['Tweets','userPosts'],['Replies','replies'],['Media','media'],['Likes','userLikes'],
@@ -31,13 +36,14 @@ export function user(root, api, value) {
         output.replaceChildren();
         load();
     }),profile,segments(categories,(key,label,control)=>api.run(output,async get=>{
+        closeSuggestions();
         const account = await getProfile(get);
         if (!/^\d+$/.test(account.id)) throw new Error('The provider did not return a usable account ID.');
         const data = await get(key,{user:account.id,count:max.control.value});
         if (['followers','following','verified'].includes(key)) {
             const rows = users(data);
             control.textContent=label+' ('+rows.length+')';
-            return result(label,rows,row=>userCard(row,api));
+            return result(label,rows,row=>userCard(row,api),'people');
         }
         const rows = posts(data).slice(0,+max.control.value);
         control.textContent=label+' ('+rows.length+')';

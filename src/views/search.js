@@ -9,7 +9,7 @@ export function search(root, api) {
     const type = field('Result type',{choices:searchTypes});
     const max = limit();
     const output = el('div');
-    const closeSuggestions = autocomplete(query);
+    const closeSuggestions = autocomplete(query,{peopleOnly:()=>type.control.value==='People'});
     const submit = () => {
         closeSuggestions();
         return api.run(output,async get=>{
@@ -19,7 +19,7 @@ export function search(root, api) {
             let rows = extract(await get('search',params));
             if (!rows.length) rows = extract(await get('legacySearch',params));
             rows = rows.slice(0,+params.count);
-            return params.type === 'People' ? result('People',rows,row=>userCard(row,api))
+            return params.type === 'People' ? result('People',rows,row=>userCard(row,api),'people')
                 : rows.length ? postWorkspace(rows,api) : empty('No posts were returned.');
         });
     };
