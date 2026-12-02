@@ -94,3 +94,8 @@ nav button {display:flex;align-items:center;gap:.45rem;justify-content:center;}
 @media(prefers-reduced-motion:reduce) {
     .brand-home img,button {transition:none;}
 }
+
+.insights {margin-bottom:.75rem;}
+.insights-output {white-space:pre-line;margin-top:.5rem;}
+.insights-output:empty {display:none;}
+.insights {border:1px solid var(--line);border-radius:.8rem;padding:.9rem;background:var(--surface);}

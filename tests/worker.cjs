@@ -31,3 +31,32 @@ test('Worker validates requests, caches successful JSON and normalizes quota fai
     assert.deepEqual(await quota.json(),{error:'API quota reached.',code:'RATE_LIMIT',retryAfter:60});
     assert.equal(cache.size,1);
 });
+
+test('AI insights use only validated aggregate data and respect quota',async ()=>{
+    const {default:worker}=await import('../cloudflare-worker.js');
+    const {describeSample,insightSettings}=await import('../src/insights.js');
+    const sample=describeSample([
+        {author:'first',timestamp:Date.UTC(2026,0,1,7),likes:0,reposts:1,text:'untrusted post'},
+        {author:'first',timestamp:Date.UTC(2026,0,1,8),likes:4}
+    ]);
+    assert.equal(sample.peakTies,2);
+    assert.deepEqual(sample.engagement,[[2,2],[1,1],[0,null]]);
+    let calls=0;
+    const env={AI:{run:async (model,input)=>{
+        calls++;
+        assert.equal(model,insightSettings.model);
+        assert(!input.messages[1].content.includes('untrusted post'));
+        assert(!input.messages[1].content.includes('prompt injection'));
+        return {choices:[{message:{content:'Two posting hours tied.'}}]};
+    }},INSIGHT_LIMIT:{limit:async()=>({success:true})}};
+    const invoke=(payload,bindings=env,origin='https://hesam.me')=>worker.fetch(
+        new Request('https://worker.test'+insightSettings.endpoint,{method:'POST',
+            headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(payload)}),bindings);
+    assert.equal((await invoke(sample,{},'https://unknown.example')).status,403);
+    assert.equal((await invoke(sample,{})).status,503);
+    assert.equal((await invoke({...sample,dated:3})).status,400);
+    assert.equal((await invoke({...sample,extra:'a'.repeat(2000)})).status,413);
+    assert.equal((await invoke(sample,{...env,INSIGHT_LIMIT:{limit:async()=>({success:false})}})).status,429);
+    assert.deepEqual(await (await invoke({...sample,extra:'prompt injection'})).json(),{insight:'Two posting hours tied.'});
+    assert.equal(calls,1);
+});

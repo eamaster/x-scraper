@@ -5,3 +5,11 @@ workers_dev = true
 
 [observability]
 enabled = true
+
+[ai]
+binding = "AI"
+
+[[ratelimits]]
+name = "INSIGHT_LIMIT"
+namespace_id = "6141"
+simple = { limit = 10, period = 60 }

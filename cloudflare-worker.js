@@ -1,3 +1,5 @@
+import { respondInsights } from './worker-insights.js';
+import { insightSettings } from './src/insights.js';
 import { limits, origins, policy, routes, upstream } from './src/config.js';
 import { retrySeconds } from './src/api/retry.js';
 
@@ -8,7 +10,7 @@ export default {
     async fetch(request, env, ctx) {
         const origin = request.headers.get('Origin');
         const cors = new Headers({
-            Vary:'Origin', 'Access-Control-Allow-Methods':'GET, OPTIONS',
+            Vary:'Origin', 'Access-Control-Allow-Methods':'GET, POST, OPTIONS',
             'Access-Control-Allow-Headers':'Content-Type',
             'Access-Control-Expose-Headers':'X-Cache, Retry-After'
         });
@@ -21,6 +23,7 @@ export default {
         }
         if (!origins.includes(origin)) return fail(403,'ORIGIN_DENIED','Origin is not allowed.');
         if (request.method === 'OPTIONS') return new Response(null,{status:204,headers:cors});
+        if (new URL(request.url).pathname===insightSettings.endpoint) return respondInsights(request,env,cors);
         if (request.method !== 'GET') return fail(405,'METHOD_DENIED','Use GET.');
         const url = new URL(request.url);
         const route = allowed.get(url.searchParams.get('endpoint'));

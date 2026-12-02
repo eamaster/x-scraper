@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { pwa } from '../src/config.js';
 
 const root=process.argv[2] ?? '_site';
-const files=['index.html','style.css','favicon.svg','sw.js',...pwa.icons.map(icon=>icon.src)];
+const files=['index.html','style.css','sw.js',...pwa.icons.map(icon=>icon.src)];
 await mkdir(root,{recursive:true});
 for (const file of new Set(files)) await cp(file,root+'/'+file);
 await cp('src',root+'/src',{recursive:true});

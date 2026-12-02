@@ -16,3 +16,9 @@ curl -i -H 'Origin: https://hesam.me' \
 The Cache API stores successful JSON per Cloudflare data center. TTLs are in `src/config.js`; no KV binding is required. A 429 includes normalized retry guidance. Origins are restricted for browser access. If the service must authenticate its callers or enforce a per-client quota, add authentication or rate limiting at the edge.
 
 GitHub Pages publishes the browser application separately. Keep its source set to GitHub Actions.
+
+## Analytics insights
+
+Deploy the Worker from the same commit as the frontend to activate **Analyze with AI**. Wrangler provisions the `AI` and `INSIGHT_LIMIT` bindings from `wrangler.toml`. Check the account's Workers AI quota before enabling production traffic. The rate limit applies per Cloudflare location. The endpoint accepts only a bounded numeric sample and forwards no post text, handles, keywords, or IDs to the model. Requests are explicit and use the model configured in `src/insights.js`.
+
+After deployment, search for posts in the app, apply a filter, and select **Analyze with AI**. Verify that the summary describes the filtered sample. While the Worker lacks the bindings, the dashboard displays computed patterns and reports that AI is unavailable.
