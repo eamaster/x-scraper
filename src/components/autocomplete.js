@@ -2,7 +2,7 @@ import { request } from '../api/client.js';
 import { typeahead } from '../config.js';
 import { el } from './ui.js';
 
-function values(payload) {
+function values(payload, peopleOnly) {
     const root = payload?.result?.result ?? payload?.result ?? payload;
     const handles = Array.isArray(root?.users) ? root.users.map(user=>{
         const handle = user?.core?.screen_name ?? user?.legacy?.screen_name ?? user?.screen_name ?? user?.screenName;
@@ -13,7 +13,7 @@ function values(payload) {
         return topic?.topic_name ?? topic?.name ?? topic?.display_name ?? item?.name;
     }) : [];
     const seen = new Set();
-    return [...handles,...topics].flatMap(value=>{
+    return [...handles,...(peopleOnly ? [] : topics)].flatMap(value=>{
         if (typeof value !== 'string' || !value.trim() || value === '@') return [];
         const label = value.trim(), key = label.toLowerCase();
         if (seen.has(key)) return [];
@@ -22,8 +22,13 @@ function values(payload) {
     }).slice(0,typeahead.limit);
 }
 
-export function autocomplete({wrapper,control}) {
-    const id = 'search-suggestion-list';
+let sequence=0;
+export function autocomplete({wrapper,control}, {load, peopleOnly=false, minLength=typeahead.minLength, onSelect}={}) {
+    const lookup=load ?? (async (term,signal)=>{
+        const {data}=await request('autocomplete',{value:term},signal);
+        return values(data,typeof peopleOnly==='function' ? peopleOnly() : peopleOnly);
+    });
+    const id = 'search-suggestions-'+(++sequence);
     const list = el('div',null,{id,role:'listbox','aria-label':'Search suggestions',class:'suggestion-list',hidden:''});
     const status = el('small',null,{role:'status',class:'suggestion-status'});
     wrapper.classList.add('autocomplete');
@@ -45,25 +50,28 @@ export function autocomplete({wrapper,control}) {
         control.setAttribute('aria-expanded','false');
         control.removeAttribute('aria-activedescendant');
     }
-    function choose(option) {
-        control.value = option.textContent;
+    function choose(item) {
+        control.value = item.value;
         close();
+        onSelect?.(item);
     }
+    let choices=[];
     function schedule(event) {
         close();
         const term = control.value.trim();
-        if (!navigator.onLine || event?.isComposing || term.length < typeahead.minLength) return;
+        if (!navigator.onLine || event?.isComposing || term.length < minLength) return;
         timer = setTimeout(async ()=>{
             timer = undefined;
             const current = new AbortController();
             controller = current;
             try {
-                const {data} = await request('autocomplete',{value:term},current.signal);
+                const items = await lookup(term,current.signal);
                 if (current.signal.aborted || document.activeElement !== control || control.value.trim() !== term) return;
-                values(data).forEach((label,i)=>{
-                    const option = el('div',label,{role:'option',id:id+'-'+i,'aria-selected':'false'});
+                choices=items.slice(0,typeahead.limit).map(item=>typeof item==='string'?{label:item,value:item}:item);
+                choices.forEach((item,i)=>{
+                    const option = el('div',item.label,{role:'option',id:id+'-'+i,'aria-selected':'false'});
                     option.addEventListener('pointerdown',event=>event.preventDefault());
-                    option.addEventListener('click',()=>choose(option));
+                    option.addEventListener('click',()=>choose(item));
                     list.append(option);
                 });
                 list.hidden = !list.childElementCount;
@@ -88,7 +96,7 @@ export function autocomplete({wrapper,control}) {
         const options = [...list.children];
         if (event.key === 'Enter' && active >= 0) {
             event.preventDefault();
-            choose(options[active]);
+            choose(choices[active]);
         } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             active = active < 0 ? (event.key === 'ArrowDown' ? 0 : options.length-1)

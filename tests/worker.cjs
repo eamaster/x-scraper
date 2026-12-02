@@ -60,3 +60,19 @@ test('AI insights use only validated aggregate data and respect quota',async ()=
     assert.deepEqual(await (await invoke({...sample,extra:'prompt injection'})).json(),{insight:'Two posting hours tied.'});
     assert.equal(calls,1);
 });
+
+test('dataset summaries preserve zero and missing values and never forward labels from data',async ()=>{
+    const {describeDataset,validatedDataset}=await import('../src/insights.js');
+    const people=describeDataset('people',[
+        {handle:'private-label',followers:0,following:null},{followers:20,following:10},{followers:50}
+    ]);
+    assert.deepEqual(people.fields,[[3,0,20,50],[1,10,10,10]]);
+    const validated=validatedDataset({...people,extra:'untrusted label'});
+    assert.equal(validated.evidence.records,3);
+    assert(!JSON.stringify(validated).includes('label'));
+    assert.equal(validatedDataset({...people,fields:[[3,3,2,1],[0,null,null,null]]}),null);
+    const trends=describeDataset('trends',[{name:'hidden topic',volume:null},{volume:0}]);
+    assert.deepEqual(validatedDataset(trends).evidence.metrics[0],
+        {metric:'Reported post volume',reported:1,min:0,median:0,max:0});
+    assert.equal(validatedDataset({kind:'__proto__',total:1,fields:[]}),null);
+});

@@ -85,3 +85,7 @@ GitHub Releases are versioned snapshots of the tested frontend. Use the staged Z
 The header and favicon share `favicon.svg`. The PWA PNG sizes are generated from that source with `node scripts/brand-icons.mjs` (requires Inkscape). Rebuild both PNGs whenever the SVG changes.
 
 The analytics view shows measured patterns for the filtered result set. **Analyze with AI** sends only aggregate counts and averages to the Worker. The model summarizes posting hours, author concentration, and engagement coverage. The deterministic charts remain the source for exact numbers. Production activation requires the [Worker bindings](CLOUDFLARE_SETUP.md#analytics-insights).
+
+Live suggestions use one keyboard-accessible control across Search, User Info, Tweet Details, Communities, Lists, and Trends. Tweets can be found by keyword or opened directly by ID or URL. Communities and Lists use their own provider endpoints, so suggestions depend on provider support. Trends filters its already loaded locations as you type.
+
+The AI panel also summarizes account follower/following distributions, reported trend volumes, and collection membership. These are sample summaries, not rankings of credibility or evidence of change over time. Missing counts remain unknown. Only numeric summaries and a fixed dataset type are sent for analysis.

@@ -1,3 +1,5 @@
+import { autocomplete } from '../components/autocomplete.js';
+import { request } from '../api/client.js';
 import { ranking } from '../config.js';
 import { named, posts, records, users } from '../api/normalize.js';
 import { button, controlBar, el, empty, exportMenu, itemCard, limit, postWorkspace, userCard } from '../components/ui.js';
@@ -17,6 +19,14 @@ export function collection(root,api,kind) {
     const id = textField(spec.label+' ID','Paste an ID or select a result');
     const max = limit();
     const matches = el('div'), details = el('div');
+    const lookup=async (term,signal)=>{
+        const {data}=await request(spec.search,{query:term,count:max.control.value},signal);
+        return named(data,kind);
+    };
+    const closeSuggestions=autocomplete(query,{load:async (term,signal)=>
+        (await lookup(term,signal)).map(row=>({label:row.name,value:row.name,id:row.id})),
+        onSelect:row=>{id.control.value=row.id;load();}
+    });
     const value = () => {
         const selected = id.control.value.trim();
         if (!/^\d+$/.test(selected)) throw new Error('Select a result or enter a numeric ID.');
@@ -24,20 +34,23 @@ export function collection(root,api,kind) {
     };
     function showDetails(data) {
         const rows = named(data,kind);
-        if (rows.length) return result(spec.label+' details',rows,row=>itemCard(row.name,row.description));
+        if (rows.length) return result(spec.label+' details',rows,row=>itemCard(row.name,row.description),'collections');
         const text = el('pre',JSON.stringify(data,null,2));
         const section = el('details');
         section.append(el('summary','View response details'),text,exportMenu(()=>data));
         return section;
     }
     const load = () => api.run(details,async get=>showDetails(await get(kind,{[spec.id]:value()})));
-    root.append(controlBar([query],'Search',()=>api.run(matches,async get=>{
+    root.append(controlBar([query],'Search',()=>{
+        closeSuggestions();
+        return api.run(matches,async get=>{
         const data = await get(spec.search,{query:query.control.value.trim(),count:max.control.value});
         return result(spec.title,named(data,kind),row=>itemCard(row.name,row.description,['Select '+spec.label.toLowerCase(),()=>{
             id.control.value=row.id;
             load();
-        }]));
-    })),matches,controlBar([id,max],'Get details',load),segments(spec.tabs,(key,label,control)=>{
+        }]),'collections');
+        });
+    }),matches,controlBar([id,max],'Get details',load),segments(spec.tabs,(key,label,control)=>{
         const format = spec.tabs.find(item=>item[1]===key)[2];
         api.run(details,async get=>{
             const data = await get(key,{[spec.id]:value(),count:max.control.value,
@@ -45,7 +58,7 @@ export function collection(root,api,kind) {
             if (format==='details') return showDetails(data);
             const rows = (format==='users' ? users(data) : posts(data)).slice(0,+max.control.value);
             control.textContent=label+' ('+rows.length+')';
-            return format==='users' ? result(label,rows,row=>userCard(row,api)) : rows.length ? postWorkspace(rows,api) : empty();
+            return format==='users' ? result(label,rows,row=>userCard(row,api),'people') : rows.length ? postWorkspace(rows,api) : empty();
         });
     }),details);
     if (kind==='community') {

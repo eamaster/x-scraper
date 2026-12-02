@@ -25,3 +25,42 @@ export function describeSample(rows) {
         })
     };
 }
+
+export const insightDatasets = {
+    people:{label:'accounts',fields:{followers:'Reported followers',following:'Accounts followed'},
+        guidance:'Compare follower and following distributions only. Counts cannot establish credibility, influence, or audience quality.'},
+    trends:{label:'trending topics',fields:{volume:'Reported post volume'},
+        guidance:'Describe volume concentration and reporting coverage. A single snapshot cannot establish growth, direction, or topic causes.'},
+    collections:{label:'communities or lists',fields:{count:'Reported member count'},
+        guidance:'Compare reported membership sizes and coverage only. Membership does not establish activity or quality.'}
+};
+export const datasetLimit=1000;
+
+export function describeDataset(kind,rows) {
+    const sample=rows.slice(0,datasetLimit);
+    const fields=Object.keys(insightDatasets[kind].fields);
+    return {kind,total:sample.length,fields:fields.map(key=>{
+        const values=sample.map(row=>row[key]).filter(value=>Number.isSafeInteger(value)&&value>=0).sort((a,b)=>a-b);
+        const middle=Math.floor(values.length/2);
+        return values.length ? [values.length,values[0],(values[middle]+values[Math.floor((values.length-1)/2)])/2,values.at(-1)]
+            : [0,null,null,null];
+    })};
+}
+
+export function validatedDataset(sample) {
+    if (!sample || !Object.hasOwn(insightDatasets,sample.kind)) return null;
+    const dataset=insightDatasets[sample.kind];
+    if (!Number.isInteger(sample.total)||sample.total<1||sample.total>datasetLimit ||
+        !Array.isArray(sample.fields)||sample.fields.length!==Object.keys(dataset.fields).length) return null;
+    const entries=Object.entries(dataset.fields);
+    const metrics=[];
+    for (const [i,row] of sample.fields.entries()) {
+        if (!Array.isArray(row)||row.length!==4) return null;
+        const [reported,min,median,max]=row;
+        if (!Number.isInteger(reported)||reported<0||reported>sample.total||
+            !(reported ? [min,median,max].every(value=>Number.isFinite(value)&&value>=0&&value<=Number.MAX_SAFE_INTEGER)
+            && min<=median&&median<=max : [min,median,max].every(value=>value===null))) return null;
+        metrics.push({metric:entries[i][1],reported,min,median,max});
+    }
+    return {guidance:dataset.guidance,evidence:{dataset:dataset.label,records:sample.total,metrics}};
+}

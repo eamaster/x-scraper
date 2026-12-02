@@ -130,7 +130,10 @@ test('six views, real chart library, cross-tab handoffs, theme, exports and fail
 
     await tab('Trends');
     await active().getByText('6 searchable locations').waitFor();
-    await active().getByLabel('Location',{exact:true}).fill('Manchester, UK');
+    const location=active().getByRole('combobox',{name:'Location',exact:true});
+    await location.fill('Manch');
+    await active().getByRole('option',{name:'Manchester, UK',exact:true}).click();
+    assert.equal(await location.inputValue(),'Manchester, UK');
     await trigger('Get trends');
     await active().getByText('Trending topics by volume').waitFor();
     await active().getByText('Volume unavailable',{exact:true}).waitFor();
